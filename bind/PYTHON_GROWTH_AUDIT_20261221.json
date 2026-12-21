@@ -1,0 +1,290 @@
+{
+  "repo": "/home/user/dev/_wt_nla_combo",
+  "window": {
+    "start_date": "2026-12-07",
+    "end_date": "2026-12-21",
+    "days": 15
+  },
+  "base": {
+    "sha": "aac010c2aff5aff883557bfe15e053b6738fbbd3",
+    "short": "aac010c2",
+    "time": "2026-12-06T23:57:10+08:00",
+    "subject": "docs(2026-12-06): 当日汇合 261 条",
+    "before": "2026-12-07 00:00:00"
+  },
+  "end": {
+    "sha": "9de026c8961a32ff859aa1b3a05f7390d98085b7",
+    "short": "9de026c8",
+    "time": "2026-12-21T17:59:59+08:00",
+    "subject": "NLA 复杂组合求值：Auto Blend、Cyclic Strip Time 与真实 Rigify 混合资产回归"
+  },
+  "tree_diff": {
+    "base": "aac010c2aff5aff883557bfe15e053b6738fbbd3",
+    "end": "9de026c8961a32ff859aa1b3a05f7390d98085b7",
+    "files": 2661,
+    "added": 397518,
+    "deleted": 20609,
+    "net": 376909,
+    "by_category": {
+      "production": {
+        "added": 254955,
+        "deleted": 19475,
+        "net": 235480,
+        "files": 1562,
+        "base_lines": 89120,
+        "end_lines": 303147,
+        "base_files": 373,
+        "end_files": 1503
+      },
+      "tests": {
+        "added": 113597,
+        "deleted": 946,
+        "net": 112651,
+        "files": 901,
+        "base_lines": 0,
+        "end_lines": 132851,
+        "base_files": 0,
+        "end_files": 901
+      },
+      "fixtures": {
+        "added": 2009,
+        "deleted": 0,
+        "net": 2009,
+        "files": 14,
+        "base_lines": 0,
+        "end_lines": 2009,
+        "base_files": 0,
+        "end_files": 14
+      },
+      "diagnostics": {
+        "added": 17638,
+        "deleted": 98,
+        "net": 17540,
+        "files": 92,
+        "base_lines": 0,
+        "end_lines": 18793,
+        "base_files": 0,
+        "end_files": 92
+      },
+      "reports_scripts": {
+        "added": 1060,
+        "deleted": 0,
+        "net": 1060,
+        "files": 9,
+        "base_lines": 0,
+        "end_lines": 1060,
+        "base_files": 0,
+        "end_files": 9
+      },
+      "research_probes": {
+        "added": 4626,
+        "deleted": 48,
+        "net": 4578,
+        "files": 49,
+        "base_lines": 834,
+        "end_lines": 5412,
+        "base_files": 5,
+        "end_files": 49
+      },
+      "archive_history": {
+        "added": 3633,
+        "deleted": 42,
+        "net": 3591,
+        "files": 34,
+        "base_lines": 413,
+        "end_lines": 4004,
+        "base_files": 3,
+        "end_files": 35
+      }
+    }
+  },
+  "commit_accum": {
+    "non_merge_commits_total": 3072,
+    "py_commits": 2800,
+    "added": 622133,
+    "deleted": 240410,
+    "net": 381723,
+    "top_churn_commits": [
+      {
+        "sha": "a8dd195d274e7be391d348b827c18bfbe4ce54ad",
+        "short": "a8dd195d",
+        "subject": "fix(testrun): staged_tests 仍只找根目录——提交期对应的测试一个都不会跑",
+        "added": 10,
+        "deleted": 42686,
+        "net": -42676
+      },
+      {
+        "sha": "bb1f6792399a1968088cad6e8c7298557dac8ae5",
+        "short": "bb1f6792",
+        "subject": "结构：测试件整体搬进 tests/（根目录 1148→818），__file__ 基准统一上跳一层；selftest 加 PYTHONPATH 桥；新增 run.py tools --tree 族视图",
+        "added": 42378,
+        "deleted": 1,
+        "net": 42377
+      },
+      {
+        "sha": "a9a340fa7122a1e73ee3e488359eddc6e53afc25",
+        "short": "a9a340fa",
+        "subject": "分层收口：删掉 104 个根上与族目录重复的旧件（判据账本 45→37）",
+        "added": 1,
+        "deleted": 25727,
+        "net": -25726
+      },
+      {
+        "sha": "fdbbdd8bdd7cf12e3f38c9396b6f51ca849fba4a",
+        "short": "fdbbdd8b",
+        "subject": "probe: AXIS=hip 真髋屈伸轴（世界 -Y）；登记 SKIRT_AXIS 口令",
+        "added": 3068,
+        "deleted": 17426,
+        "net": -14358
+      },
+      {
+        "sha": "87e6b55d2123f40cab79934b2c6bd1adb0d63cdd",
+        "short": "87e6b55d",
+        "subject": "refactor(uv): split island coarsen and incremental weld modules",
+        "added": 5606,
+        "deleted": 5144,
+        "net": 462
+      },
+      {
+        "sha": "b7000af5cb70cef11981821aaa522fcd0d5a98ed",
+        "short": "b7000af5",
+        "subject": "分层：head / seam / hand / bone 四族 55 件迁入族目录 + 台账与测试补齐族感知",
+        "added": 10545,
+        "deleted": 2,
+        "net": 10543
+      },
+      {
+        "sha": "84255a0b81721ba072cad17c34198ad9d72cdc1d",
+        "short": "84255a0b",
+        "subject": "分层: anim 族 22 件 + hair 族 18 件入目录（第三、四族）",
+        "added": 9510,
+        "deleted": 58,
+        "net": 9452
+      },
+      {
+        "sha": "e32b10031ed707dd5c647dc0c29d58db52fd2d84",
+        "short": "e32b1003",
+        "subject": "refactor(uv): 下沉 UV 合法化/策略/最小修复集群到 core 并保留旧路径别名",
+        "added": 4243,
+        "deleted": 4107,
+        "net": 136
+      }
+    ]
+  },
+  "reconciliation": {
+    "tree_net": 376909,
+    "accum_net": 381723,
+    "accum_minus_tree_net": 4814,
+    "pct_over_tree": 1.28
+  },
+  "snapshots": {
+    "base": {
+      "files": 381,
+      "lines": 90367,
+      "bytes": 4289433,
+      "by_category": {
+        "production": {
+          "files": 373,
+          "lines": 89120
+        },
+        "tests": {
+          "files": 0,
+          "lines": 0
+        },
+        "fixtures": {
+          "files": 0,
+          "lines": 0
+        },
+        "diagnostics": {
+          "files": 0,
+          "lines": 0
+        },
+        "reports_scripts": {
+          "files": 0,
+          "lines": 0
+        },
+        "research_probes": {
+          "files": 5,
+          "lines": 834
+        },
+        "archive_history": {
+          "files": 3,
+          "lines": 413
+        }
+      }
+    },
+    "end": {
+      "files": 2603,
+      "lines": 467276,
+      "bytes": 21463129,
+      "by_category": {
+        "production": {
+          "files": 1503,
+          "lines": 303147
+        },
+        "tests": {
+          "files": 901,
+          "lines": 132851
+        },
+        "fixtures": {
+          "files": 14,
+          "lines": 2009
+        },
+        "diagnostics": {
+          "files": 92,
+          "lines": 18793
+        },
+        "reports_scripts": {
+          "files": 9,
+          "lines": 1060
+        },
+        "research_probes": {
+          "files": 49,
+          "lines": 5412
+        },
+        "archive_history": {
+          "files": 35,
+          "lines": 4004
+        }
+      },
+      "generated_files": [],
+      "generated_count": 0
+    }
+  },
+  "duplicates_end": {
+    "groups": 1,
+    "empty_groups": 1,
+    "empty_duplicate_lines": 0,
+    "empty_duplicate_files": 25,
+    "nonempty_groups": 0,
+    "nonempty_duplicate_lines": 0,
+    "nonempty": []
+  },
+  "duplicates_base": {
+    "groups": 0,
+    "empty_groups": 0,
+    "empty_duplicate_lines": 0,
+    "empty_duplicate_files": 0,
+    "nonempty_groups": 0,
+    "nonempty_duplicate_lines": 0,
+    "nonempty": []
+  },
+  "tracked": {
+    "files": 3080,
+    "bytes": 50283926,
+    "py_files": 2603,
+    "py_lines": 467276
+  },
+  "scan_cost_worktree": {
+    "rglob_py_count": 2603,
+    "rglob_py_seconds": 2.412,
+    "rglob_all_count": 3401,
+    "rglob_all_seconds": 3.453
+  },
+  "method_notes": [
+    "树级净增来自 git diff --numstat -M base..end -- '*.py'，已合并重命名；",
+    "提交累加来自 --no-merges 窗口内逐提交 numstat；差额来自中间复制/删除/迁移 churn；",
+    "行数按 blob 换行计数（无末尾换行时 +1）；生成文件仅按前 40 行严格标记判定；",
+    "rglob 计时为当前工作树物理文件扫描，不是 git 跟踪文件数。"
+  ]
+}

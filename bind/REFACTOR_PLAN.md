@@ -368,3 +368,44 @@ env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-
 env -u PYTHONPATH python3 -m pytest -q tests/test_anim_action_contract.py
 python3 toollint.py --tier fast
 ```
+
+
+## 2026-12-21 NLA 复杂组合求值（Auto Blend / Cyclic Strip Time / 多轨 / 真实 Rigify）与 Python 源码增长审计
+
+- Git 拓扑核对：开工时 `origin/master` 为 `3b41c5eb`；用户提到的 `ffd67b28`（viewer 同版证据核验）、`424702ab`（上一轮 NLA 混合/influence 矩阵）、`fe549247` 均为其祖先；本轮基于 `3b41c5eb` 新建隔离 worktree `_wt_nla_combo`，推送前再 fetch/rebase 并发 master。
+- 新增 ComboArm 复杂组合夹具/探针/回归 `fixtures/make_nla_combo_fixture.py`、`tests/nla_combo_probe.py`、`tests/test_nla_combo_blender.py`：
+  - `ComboArm`（18 骨全 XYZ、7 网格、6 Action、5 Track）：层叠时间栈 `layer_base`（REPLACE，非 cyclic，静态影响 1.0）、`layer_mid`（REPLACE，Animated Strip Time + cyclic + Animated Influence）、`layer_top`（ADD，Animated Strip Time 非 cyclic + Animated Influence）；另有两条默认静音的 Auto Blend 轨道 `auto_low`（REPLACE 1..13）/`auto_high`（ADD 8..18）在场景 8..13 跨轨重叠；active `combo_driver` 驱动 3 条 `strip_time` 曲线。
+  - Blender 5.2.5 实测语义（均写入探针断言）：
+    * **Auto Blend**：同一 Track 不能新增重叠 Strip；重叠需跨 Track。取消 track mute 后把 `use_auto_blend` 从 False→True 重新触发计算，Blender 给出 `low.blend_in=0/low.blend_out=5/high.blend_in=5/high.blend_out=0`，帧 8..13 对称线性交叉淡入 `low: 1→0`、`high: 0→1`；**每条 Strip 的斜坡独立生效**（`only_low_flag` 仅 low 有 `blend_out=5`、high 仍满权；`only_high_flag` 相反；四种组合姿态指纹两两不同）。
+    * **Cyclic Animated Strip Time**：49 帧端到端拟合确认包裹公式为 `wrapped = (strip_time - action_frame_start) % (action_frame_end - action_frame_start)`（不再加回 `afs`；此前记录公式作废）；`strip_time` 小数部分按 Action 小数帧求值；`st=25(afs=1)` 得 Action 0 并 Hold 首帧。忽略 cyclic 直接钳制到 Action 范围（帧 133：st=33→实际映射 8，钳制 25）会使 mid 轨矩阵 max 0.6333、位移 max 300.60mm，已作为反例回归。
+    * **一帧滞后与隔离姿态**：真实 Blender 单次 `frame_set(f)` 下 Animated Strip Time 姿态可能停在上一次 `strip_time`；`ActionEvaluationContext.set_frame` 的同帧二次刷帧已修正，context 采样 vs 原始 steady 参考全 0 误差。单轨隔离求值已含该 Strip 的 influence；全栈合成需对已加权隔离姿态做 `prev=(1-w_mid)*prev+mid_iso`（REPLACE，仅触达通道）与 `prev+=top_iso`（ADD，仅触达通道），49 帧全通道 local 精确一致、世界矩阵 max `1.2e-7`（位移 `1.1921e-4 mm`）。
+  - 量化对照（18 骨 ×49 帧 ×3 单轨 =147 采样行；帧组 boundary={101,149}、cyclic_wrap={124,125,126,148,149}、anomaly_out_of_range={125,149}、regular 43 帧）：
+    * raw/加权直接 Action 参考：矩阵 mean 0 / p95 0 / p99 `1e-8` / max `6e-8`；位移 mean `1.2e-7 mm` / p95 `4.7e-7 mm` / p99 `3.73e-6 mm` / max `5.96e-5 mm`；各分组矩阵 max ≤ `1e-8`、位移 ≤ `4.17e-6 mm`。
+    * context 采样 vs raw 隔离：矩阵与位移误差全 0；context 退出三计划均 `equal=True`。
+  - 审计隔离：7 个场景（默认帧113、边界帧149、cyclic 帧125、仅 base 帧137、Auto Blend 帧11、异常注入帧113、异常后帧113）进入/退出/跨帧回刷快照全部一致；6 次正常审计 `rc=0`、`selected_arm=ComboArm`、`verdict=["OK"]`、`warnings=["POSE_NOOP(1/6)","WEIGHT_LEAK"]`、`xtalk_rows=6`、摘要一致；5 种 NLA 状态姿态指纹两两不同；异常注入后完整恢复；最终恢复默认 `equal=True`。
+- 新增真实 Rigify NLA 混合资产验收 `fixtures/make_rigify_nla_fixture.py`、`tests/rigify_nla_probe.py`、`tests/test_rigify_nla_blender.py`（复用真实 Rigify 706 骨 RIG + 159 骨 Metarig 与两套各 8 件资产网格）：
+  - 原 `rigify_wave` 移入底层 `rig_wave_track/rig_wave_strip`（101..149，action1..25，scale=2，REPLACE）；上层 `rig_nla_swing_track`（REPLACE + cyclic Animated Strip Time + Animated Influence）与 `rig_nla_add_track`（ADD + Animated Strip Time + Animated Influence）；active `rig_nla_driver` **仅含 2 条 strip_time 曲线**（不放骨骼曲线，避免隔离采样被 active Action 姿态污染）；RIG 384 根带约束骨 + 4 个 IK_FK 属性保持不变。
+  - 时间映射验收：ADD 对控制骨四元数是叠加合成，与直接 Action 覆盖写入本不等价；探针临时切 REPLACE + 关闭 influence 做时间映射对照，11 个采样帧 × 两计划、全部 706 骨世界矩阵（248,512 数值/指标）误差 mean/P95/P99/max 全 0，覆盖 cyclic 回卷帧 125/137、边界帧 101/149 与小数 `strip_time`；默认 influence 下 `ActionEvaluationContext` 采样 vs 隔离 NLA 同样全 0，退出完整快照一致。
+  - 全栈 11 个采样帧姿态指纹全部两两不同；5 次审计（RIG 默认帧113、Metarig 帧113、RIG cyclic 帧125、RIG 异常注入、RIG 异常后）均通过：正常 4 次 `rc=0`、判词 `OK`、仅告警 `WEIGHT_LEAK`、6 项 xtalk/stretch、无 `POSE_NOOP`；进入/退出/跨帧回刷完整状态（NLA/strip/曲线/约束/IK_FK/姿态/清单/帧/活动对象）一致，异常后恢复，最终基线一致。
+  - 数值细节：真实 Rigify 的 IK/约束链上，上下文/审计退出恢复后骨骼 basis 与基线相差 ≤`5.96e-8`、世界矩阵相差 ≤`2.29e-5`（float32 约束放大）；因此状态快照对 NLA/曲线/约束/帧/清单要求严格相等，仅对 pose basis/world 留 `5e-4` 容差；再次 `reset_pose + steady` 后为精确 0。**场景级统一状态哈希（P2）尚未实现**，当前是字段级快照对比。
+- 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS` 两项新回归（清单 23 项），并刷新 `TOOL_CATALOG.txt`。
+- Python 近 15 天源码增长来源审计：新增只读可复现脚本 `diagnostics/experiment/python_growth_audit.py` 与纯逻辑回归 `tests/test_python_growth_audit.py`；报告见 `bind/PYTHON_GROWTH_AUDIT_20261221.md` / `.json`：
+  - 基线 `aac010c2`（2026-12-06 23:57，12-07 零点前最近提交）→ `9de026c8`：树级 diff 净增 **376,909 行**（+397,518 / -20,609，2,661 个文件）；非 merge 提交逐条累加净增 381,723 行，比树级多 4,814 行（1.3%），但累计毛新增/毛删除分别多计 224,615 / 219,801 行，差额来自测试/族目录整体搬迁等多轮复制删除 churn（Top：`bb1f6792` 复制测试 +42,378、`a8dd195d` 删根目录旧测试 -42,686）。
+  - 树级净增分类：production 235,480 行（62.5%，1,562 文件）；tests 112,651 行（29.9%，901）；diagnostics 17,540 行（4.7%，92）；research_probes 4,578 行（1.2%，49）；archive_history 3,591 行（1.0%，34）；fixtures 2,009 行（0.5%，14）；reports_scripts 1,060 行（0.3%，9）。
+  - 当前 Python 2603 个 / 467,276 行（基线 381 / 90,367）；严格生成标记文件 0 个；`reports/` 为手写分析脚本而非自动生成报告；重复内容仅 1 组（25 个多余空 `__init__.py`，无重复源码）；仓库跟踪 3080 文件 / 48.0MB；工作树 `rglob('*.py')` 2603 条 / 2.412s、`rglob('*')` 3401 条 / 3.453s。
+- 残余风险：`Animated Strip Time` 单次切帧一帧滞后要求采样侧维持同帧双刷；Rigify 上 ADD 四元数与直接 Action 不可直接对照；Rigify IK 约束恢复存在 float32 级世界矩阵抖动，统一状态哈希需明确量化口径；多轨 Animated Influence + Auto Blend + Cyclic 的组合目前按逐轨/全栈已验证范围覆盖，未穷举任意 N 轨组合。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_nla_combo
+env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-runtime/blender-5.2.5-linux-x64/blender \
+  xvfb-run -a python3 -W ignore infrastructure/ci/testrun.py \
+  --single tests/test_nla_combo_blender.py --json /tmp/nla_combo.json
+env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-runtime/blender-5.2.5-linux-x64/blender \
+  xvfb-run -a python3 -W ignore infrastructure/ci/testrun.py \
+  --single tests/test_rigify_nla_blender.py --json /tmp/rigify_nla.json
+env -u PYTHONPATH python3 -m pytest -q tests/test_anim_action_contract.py tests/test_bind_audit.py tests/test_python_growth_audit.py tests/test_ci_regression.py
+python3 diagnostics/experiment/python_growth_audit.py --repo . --end 9c044ebd --end-date 2026-12-21 --days 15 \
+  --json bind/PYTHON_GROWTH_AUDIT_20261221.json --md bind/PYTHON_GROWTH_AUDIT_20261221.md
+python3 toollint.py --tier fast
+```
