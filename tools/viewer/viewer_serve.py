@@ -2642,13 +2642,23 @@ class Handler(SimpleHTTPRequestHandler):
 
     def translate_path(self, path):
         """静态件**资产相对 URL** 的解析。"""
-        p = super().translate_path(path)
-        if os.path.exists(p):
-            return p                     # 主仓根下有（含 /rigcheck-assets/… 这种物理路径 URL）
         rel = unquote(urlparse(path).path).lstrip("/")
         segs = [s for s in rel.split("/") if s]
         if any(s in (".", "..") for s in segs):
             return os.path.join(self.directory, _TRAVERSAL_DENIED)
+        # 逻辑工具根 `/_rigcheck/...` 必须指向**当前运行的工具仓**，不能落到主仓里
+        # 可能过期的 `_rigcheck` 克隆；`/_rigcheck/reports/...` 则指向外置报告根。
+        if segs and segs[0] == LOGICAL_TOOL_PREFIX:
+            if len(segs) >= 2 and segs[1] == "reports":
+                base, rest = REPORTS, segs[2:]
+            else:
+                base, rest = HERE, segs[1:]
+            base_abs = os.path.abspath(base)
+            cand = os.path.abspath(os.path.normpath(os.path.join(base_abs, *rest)))
+            return cand if _is_inside(cand, base_abs) else os.path.join(self.directory, _TRAVERSAL_DENIED)
+        p = super().translate_path(path)
+        if os.path.exists(p):
+            return p                     # 主仓根下有（含 /rigcheck-assets/… 这种物理路径 URL）
         if len(segs) < 2:
             return p
         root = _asset_root(segs[0])
