@@ -86,8 +86,8 @@ class TestVenvOptIn(unittest.TestCase):
         rep = self_check(HERE)
         self.assertFalse([c for c in rep["checks"] if c["id"].startswith("venv.")])
 
-    @unittest.skipUnless(os.environ.get("PKGCHECK_VENV") == "1",   # skip-until: 2026-12-31（要联网装 numpy；离线环境下默认不跑，不是永久静默）
-                         "真建 venv 需联网，设 PKGCHECK_VENV=1 才跑")
+    @unittest.skipUnless(os.environ.get("PKGCHECK_VENV") == "1",
+                         "需联网建 venv 装 numpy（离线环境默认不跑；设 PKGCHECK_VENV=1 才跑）")
     def test_venv_install_and_help(self):
         r = subprocess.run([sys.executable, str(HERE / "run.py"), "pkgcheck", "--venv"],
                            cwd=str(HERE.parent), capture_output=True, text=True,

@@ -247,19 +247,41 @@ def main():
     for s in gated:
         if "steps.%s.outcome" % s["id"] not in str(tailstep.get("env", {}).get("GATE_OUTCOMES", "")):
             fails.append("汇总裁定没有盯 %s 的 outcome" % s["id"])
-    # 步骤级超时：每个 run 步骤都要有 timeout-minutes，且不超过所在 job 的 timeout。
-    # 2026-12-21 实测：80 个 step 里 0 个步骤级超时，单道闸挂死会烧满整个 job 上限。
-    for jn, cfg in jobs.items():
-        jt = cfg.get("timeout-minutes")
-        for step in cfg.get("steps", []):
-            if "run" not in step:
-                continue
-            tm = step.get("timeout-minutes")
-            label = step.get("name") or step.get("id") or "run"
-            if not (isinstance(tm, int) and tm > 0):
-                fails.append(f"{jn} 步骤缺步骤级 timeout-minutes：{label}")
-            elif isinstance(jt, int) and tm > jt:
-                fails.append(f"{jn} 步骤 timeout({tm}) 超过 job timeout({jt})：{label}")
+    # 步骤级超时（2026-12-21 第三轮扩容到全部 workflow）：
+    # ① 每个 run 步骤都要有 timeout-minutes；
+    # ② 步骤上限之和 ≤ 所在 job 的 timeout，否则多个慢步骤叠加会撞 job 级超时，
+    #    末尾汇总裁定不执行、逐闸/逐分片结论全丢（只看到 "exceeded maximum execution time"）。
+    for wf_path in sorted(WF.parent.glob("*.yml")):
+        wdata = yaml.safe_load(wf_path.read_text(encoding="utf-8")) or {}
+        wjobs = wdata.get("jobs") or {}
+        for jn, cfg in wjobs.items():
+            caps = []
+            for step in cfg.get("steps", []):
+                if "run" not in step:
+                    continue
+                tm = step.get("timeout-minutes")
+                label = step.get("name") or step.get("id") or "run"
+                if not (isinstance(tm, int) and tm > 0):
+                    fails.append(f"{wf_path.name}/{jn} 步骤缺步骤级 timeout-minutes：{label}")
+                    continue
+                caps.append(tm)
+            jt = cfg.get("timeout-minutes")
+            if caps:
+                if not (isinstance(jt, int) and jt > 0):
+                    fails.append(f"{wf_path.name}/{jn} 含 run 步骤但 job 缺 timeout-minutes")
+                elif sum(caps) > jt:
+                    fails.append(f"{wf_path.name}/{jn} 步骤超时上限之和 {sum(caps)} > job 上限 {jt}"
+                                 "（多步叠加会耗尽 job 预算、吞掉末尾汇总裁定）")
+            # needs 引用必须指向真实存在的 job id
+            needs = cfg.get("needs")
+            if isinstance(needs, str):
+                needs = [needs]
+            for dep in needs or []:
+                if dep not in wjobs:
+                    fails.append(f"{wf_path.name}/{jn} needs 了不存在的 job：{dep}")
+        for ref in sorted(set(re.findall(r"needs\.([A-Za-z0-9_-]+)", wf_path.read_text(encoding="utf-8")))):
+            if ref not in wjobs:
+                fails.append(f"{wf_path.name} 表达式引用了不存在的 job：needs.{ref}")
     # 分片车道禁用系统 Blender 自动探测（只认显式 RIGCHECK_BLENDER 或明确没有）；
     # native 车道靠锁定 CLI 注入 RIGCHECK_BLENDER，不得禁用。
     shard_step = next((s for s in shard.get("steps", [])
@@ -270,6 +292,41 @@ def main():
                                  for s in native_steps)
     if "RIGCHECK_NO_SYSTEM_BLENDER" in native_env_blob:
         fails.append("native Blender 车道不得设 RIGCHECK_NO_SYSTEM_BLENDER（它用锁版 CLI）")
+    # 失败告警（2026-12-21 第三轮）：ci-history 靠 workflow_run 在 master 失败时开/更新 issue，
+    # 恢复绿自动关闭；权限只多一个 issues: write；PR 失败不触发（branches: [master]）。
+    hwf = WF.parent / "ci-history.yml"
+    if not hwf.is_file():
+        fails.append("缺少 .github/workflows/ci-history.yml")
+    else:
+        htxt = hwf.read_text(encoding="utf-8")
+        hdata = yaml.safe_load(htxt) or {}
+        if (hdata.get("permissions") or {}).get("issues") != "write":
+            fails.append("ci-history 缺 issues: write（master CI 失败告警需要开/更新 issue）")
+        hjobs = hdata.get("jobs") or {}
+        hj = hjobs.get("history") or {}
+        hsteps = hj.get("steps") or []
+        fail_steps = [s for s in hsteps
+                      if s.get("if") == "github.event_name == 'workflow_run' && "
+                                       "github.event.workflow_run.conclusion == 'failure'"]
+        ok_steps = [s for s in hsteps
+                    if s.get("if") == "github.event_name == 'workflow_run' && "
+                                     "github.event.workflow_run.conclusion == 'success'"]
+        fail_cmd = "\n".join(s.get("run", "") for s in fail_steps)
+        ok_cmd = "\n".join(s.get("run", "") for s in ok_steps)
+        if not fail_steps or "gh issue create" not in fail_cmd or "gh issue edit" not in fail_cmd \
+                or "in:title CI 失败：master" not in fail_cmd:
+            fails.append("ci-history 缺失败告警步骤（按标题去重开/更新 issue）")
+        if not ok_steps or "gh issue close" not in ok_cmd:
+            fails.append("ci-history 缺恢复绿后自动关闭失败 issue 的步骤")
+    # action 更新通道：pin 了 SHA 就必须有更新来源（Dependabot，github-actions 生态）。
+    dep = WF.parent.parent / "dependabot.yml"
+    if not dep.is_file():
+        fails.append("缺少 .github/dependabot.yml（pinned actions 需要更新通道）")
+    else:
+        ddata = yaml.safe_load(dep.read_text(encoding="utf-8")) or {}
+        eco = [u.get("package-ecosystem") for u in ddata.get("updates") or []]
+        if "github-actions" not in eco:
+            fails.append("dependabot.yml 未配置 github-actions 生态")
     # 供应链：workflows 里的第三方 action 必须 pin 到 40 位提交 SHA（注释标版本号），
     # 且同一 action 在所有 workflow 里只能指向同一个 SHA；本地 ./ 动作除外。
     pinned = {}

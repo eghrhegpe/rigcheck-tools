@@ -34,6 +34,7 @@ on:
 permissions:
   actions: read
   contents: read
+  issues: write   # 失败告警：master 上 ci.yml 失败时开/更新 issue，恢复绿自动关闭
 
 jobs:
   history:
@@ -50,6 +51,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: 下载真实 artifacts 并汇总测试历史
+        timeout-minutes: 5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID_INPUT: ${{ inputs.run_id }}
@@ -69,6 +71,7 @@ jobs:
           python3 "${args[@]}"
       - name: 尝试生成 verified 完整基准（不完整不落盘）
         continue-on-error: true
+        timeout-minutes: 3
         run: |
           set -o pipefail
           rc=0
@@ -86,6 +89,7 @@ jobs:
             echo "```"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: 用真实历史做 L0–L4 影子对照（不影响正式 CI）
+        timeout-minutes: 4
         env:
           ACTUAL_RUN_ID: ${{ inputs.actual_run_id }}
           EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
@@ -181,3 +185,52 @@ jobs:
             ci-history-out/shadow_summary.md
           retention-days: 14
           if-no-files-found: ignore
+
+      # 失败告警（2026-12-21 第三轮）：workflow_run 只在 master 分支触发，所以这里只覆盖
+      # master 的 push / 夜间 schedule 失败；PR 失败不刷 issue。按标题去重：一次失败开一条，
+      # 后续失败刷新正文，恢复绿自动关闭。
+      - name: 失败告警：开或更新 CI 失败 issue
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          body=$(mktemp)
+          {
+            echo "master 上的 ci.yml 运行失败（#${RUN_NUMBER}，事件 ${RUN_EVENT}，run id ${RUN_ID}）。"
+            echo ""
+            echo "- 运行页：${RUN_URL}"
+            echo "- 提交：\`${RUN_SHA}\`"
+            echo ""
+            echo "本 issue 由 ci-history 在 workflow_run 失败结束时自动创建/更新；后续失败刷新正文，master 恢复绿后自动关闭。"
+          } > "$body"
+          existing=$(gh issue list --state open --limit 5 --search "in:title CI 失败：master" \
+            --json number -q '.[0].number' | head -1)
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file "$body"
+            echo "已更新 CI 失败 issue #$existing"
+          else
+            gh issue create --title "CI 失败：master（ci.yml）" --body-file "$body"
+          fi
+
+      - name: 恢复绿后自动关闭 CI 失败 issue
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          existing=$(gh issue list --state open --limit 5 --search "in:title CI 失败：master" \
+            --json number -q '.[0].number' | head -1)
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "后续 master CI run 已恢复绿，自动关闭。"
+            echo "已关闭 CI 失败 issue #$existing"
+          else
+            echo "没有未关闭的 CI 失败 issue"
+          fi

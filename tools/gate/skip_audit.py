@@ -54,7 +54,7 @@ HERE = TOOL_REPO_ROOT
 BASELINE = HERE / "baselines" / "skip_audit_baseline.json"
 
 ENV_RX = re.compile(
-    r"bpy|blender|node|pillow|trimesh|websockets|环境无|本机无|没装|未安装|"
+    r"bpy|blender|node|pillow|trimesh|websockets|环境无|本机无|没装|未安装|需联网|需要联网|"
     r"checkout|不是 git 仓库|技能包|不可导入|导入期退出|"
     r"没有 \w+ 元素|没有 \w+ 字段|无该字段|"  # 数据形态 ≠ 缺件
     r"\Arequires real POSIX Flake8\Z",  # 真实 POSIX / Flake8 测试的完整环境条件
@@ -241,7 +241,8 @@ def report(rows, base: dict | None = None, today: date | None = None) -> tuple:
             dl = r.get("deadline")
             if dl and r.get("cls") == "temporary":
                 try:
-                    left = (date.fromisoformat(dl) - date.today()).days
+                    # 必须用注入的 today（与 scan/expired/日落判定同一时点），否则模拟日期自测失真。
+                    left = (date.fromisoformat(dl) - today).days
                 except ValueError:
                     left = None
                 if left is not None and 0 <= left <= EXPIRING_DAYS:

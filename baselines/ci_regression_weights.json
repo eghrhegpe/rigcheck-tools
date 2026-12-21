@@ -1,7 +1,7 @@
 {
   "source_run": 50619685033,
   "source_files": 759,
-  "note": "Planning weights only. Overlay of the 20 slowest measured ordinary tests in CI #1065 on the #584 profile; timeout, skip and error samples excluded. CI #1066 per-file replay used for comparison, not a runtime guarantee. Unlisted or new files stay in the full plan; these two whole-tree weights moved to the extracted live suites pending measurement.",
+  "note": "Planning weights only. Overlay of the 20 slowest measured ordinary tests in CI #1065 on the #584 profile; timeout, skip and error samples excluded. CI #1066 per-file replay used for comparison, not a runtime guarantee. Unlisted or new files stay in the full plan; these two whole-tree weights moved to the extracted live suites pending measurement.；2026-12-21 本机 xvfb + Blender 5.2.5 串行实测 native 车道 24 件全 PASS 共 611.67s，已并入 seconds；source_files 仍指原分片实测覆盖数 759",
   "default_seconds": 0.14,
   "seconds": {
     "tests/test_asset_governance.py": 0.62,
@@ -76,6 +76,30 @@
     "tests/test_uf_migrations.py": 14.25,
     "tests/test_view_selfcheck.py": 27.1,
     "tests/test_viewer_serve_routes.py": 0.56,
-    "tests/test_xatlas_pack.py": 0.15
+    "tests/test_xatlas_pack.py": 0.15,
+    "tests/test_edge_weights_action.py": 48.27,
+    "tests/test_bone_p0_blender.py": 127.61,
+    "tests/test_bone_p0_blender_cover_trim.py": 37.43,
+    "tests/test_bone_p0_blender_live_map.py": 51.09,
+    "tests/test_anim_defect_sweep.py": 51.93,
+    "tests/test_anim_oracle_blender.py": 15.01,
+    "tests/test_anim_blender_semantics.py": 4.28,
+    "tests/test_anim_gait_blender.py": 99.99,
+    "tests/test_bind_gate_blender.py": 7.91,
+    "tests/test_bind_probe_deform.py": 11.51,
+    "tests/test_bind_flow_blender.py": 17.03,
+    "tests/test_bind_views_blender.py": 6.61,
+    "tests/test_pose_state_blender.py": 12.14,
+    "tests/test_pose_shot_blender.py": 12.03,
+    "tests/test_pose_transaction_blender.py": 8.63,
+    "tests/test_multi_arm_audit_blender.py": 9.19,
+    "tests/test_euler_action_audit_blender.py": 9.79,
+    "tests/test_nla_matrix_blender.py": 8.46,
+    "tests/test_animated_time_audit_blender.py": 8.76,
+    "tests/test_rigify_mixed_blender.py": 20.6,
+    "tests/test_nla_blend_blender.py": 8.66,
+    "tests/test_nla_combo_blender.py": 9.45,
+    "tests/test_rigify_nla_blender.py": 21.3,
+    "tests/test_uv_semantic_seam.py": 3.99
   }
 }

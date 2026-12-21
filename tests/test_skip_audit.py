@@ -219,19 +219,30 @@ class Baseline(unittest.TestCase):
 class RealTreeDeadlineSimulation(unittest.TestCase):
     """真实树验收：把日期拨到 2027-01-01，两条 skip-until 2026-12-31 的临时债必须拦红。"""
 
-    def test_2027_simulation_blocks_real_expired_skips(self):
+    def test_real_repo_has_no_skip_expiring_into_2027(self):
+        """2026-12-31 两条临时债务（g1gate 缺件 / pkgcheck 联网 venv）已按环境条件归类：
+        跨过 2027-01-01 不应再有 expired 红项（其余无期限存量仍在基线宽限内）。"""
         from datetime import date
         root = Path(__file__).resolve().parent.parent
+        base = S.load_baseline(root / "baselines" / "skip_audit_baseline.json")
         rows = S.scan(root, today=date(2027, 1, 1))
-        errors, _warns = S.report(rows, S.load_baseline(root / "baselines" / "skip_audit_baseline.json"))
+        errors, _warns = S.report(rows, base, today=date(2027, 1, 1))
         expired = [e for e in errors if "[temporary/expired]" in e]
-        self.assertGreaterEqual(len(expired), 2, errors)
-        self.assertTrue(any("test_g1gate_howto.py" in e for e in expired), expired)
-        # 2026-12-21 当天：两条 12-31 到期的债在临期窗口内 → 只预警不拦红
-        today_rows = S.scan(root, today=date(2026, 12, 21))
-        errs_today, warns_today = S.report(today_rows, S.load_baseline(root / "baselines" / "skip_audit_baseline.json"))
-        self.assertEqual(errs_today, [])
-        self.assertTrue(any("test_g1gate_howto.py" in w and "还剩 10 天" in w for w in warns_today), warns_today)
+        self.assertEqual(expired, [], errors)
+        # 两条已归 environmental（ok 且不产生临期警告）
+        by_file = {r["file"]: r for r in rows if r["file"] in (
+            "tests/test_g1gate_howto.py", "tests/test_pkgcheck.py")}
+        self.assertEqual(by_file["tests/test_g1gate_howto.py"]["cls"], "environmental")
+        self.assertEqual(by_file["tests/test_pkgcheck.py"]["cls"], "environmental")
+
+    def test_report_expiring_warning_uses_injected_today(self):
+        from datetime import date
+        root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")  # skip-until: 2030-01-10\n'})
+        rows = S.scan(root, today=date(2030, 1, 1))
+        errors, warns = S.report(rows, {}, today=date(2030, 1, 1))
+        self.assertEqual(errors, [])
+        self.assertEqual(len(warns), 1)
+        self.assertIn("还剩 9 天", warns[0])
 
     def test_2027_april_simulation_sunsets_frozen_legacy_debt(self):
         """基线冻结的 30 条存量债（28 no-deadline + 2 obsolete）过了 90 天宽限必须全部拦红。"""

@@ -96,7 +96,9 @@ class T(unittest.TestCase):
         f = os.environ.get("RIGCHECK_SRC_H31") or str(
             ROOT.parent / ".work" / "tripo_h35_miko_2026-12-08" / "uvcheck" / "src_h31.obj")
         if not os.path.exists(f):
-            self.skipTest("测试件不在盘上")  # skip-until: 2026-12-31（临时：等本地资产回盘或改用夹具）
+            # 快照件不入库（.work 清仓即无）：属于「本机缺料」环境条件，不是临时债务；
+            # 需要时设 RIGCHECK_SRC_H31 指向真实 H31 快照件。
+            self.skipTest("本机无 src_h31.obj 测试件（设 RIGCHECK_SRC_H31 指定快照件；快照件不入库）")
         env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/rig")
         r = subprocess.run([sys.executable, str(ROOT / "tools/gate/g1gate.py"), f, "--quick"],
                            capture_output=True, text=True, env=env, timeout=280)

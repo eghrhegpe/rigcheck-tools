@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Compare lock with sibling remote heads
         id: check
+        timeout-minutes: 4
         run: |
           set +e
           python3 core/ci_checkout_refs.py lock --check --markdown > /tmp/drift.md 2>&1
@@ -41,6 +42,7 @@ jobs:
           esac
       - name: Open or update drift issue
         if: steps.check.outputs.rc == '1'
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -1,0 +1,12 @@
+# 依赖更新通道（2026-12-21）：workflows 里的 actions 全部 pin 到 40 位 SHA + 版本注释，
+# 防漂移；但 pin 之后没有更新来源就会默默过期。由 GitHub 原生 Dependabot 每周开 PR
+# 刷新 pin（同时更新 `# vX.Y.Z` 注释），仍走正常 CI 与人工合并，不自动推 master。
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"

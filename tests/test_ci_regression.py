@@ -221,6 +221,28 @@ class TimeoutHeadroom(unittest.TestCase):
         for name, to in testrun.SLOW_TIMEOUT.items():
             self.assertGreaterEqual(to, 90, f"{name} 的超时 {to}s 低于 90s 底线")
 
+    def test_native_lane_files_have_measured_weights(self):
+        # 2026-12-21：native 24 件此前 0 条权重（按 0.14s 估算成 3.4s 假象），必须全部有实测值。
+        weights = json.loads((ROOT / "baselines" / "ci_regression_weights.json").read_text(encoding="utf-8"))
+        sec = weights.get("seconds") or {}
+        missing = [p for p in ci.NATIVE_BLENDER_TESTS if p not in sec]
+        self.assertEqual(missing, [], f"native 车道文件缺实测权重：{missing}")
+
+    def test_native_lane_step_budget_covers_measured_total_with_margin(self):
+        import yaml
+        weights = json.loads((ROOT / "baselines" / "ci_regression_weights.json").read_text(encoding="utf-8"))
+        sec = weights["seconds"]
+        total = sum(sec[p] for p in ci.NATIVE_BLENDER_TESTS)
+        wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+        job = wf["jobs"]["regression-native-blender"]
+        steps = job["steps"]
+        run_cap = [s.get("timeout-minutes") for s in steps
+                   if s.get("name") == "Run native Blender CLI suites once"]
+        self.assertEqual(len(run_cap), 1, "ci.yml 找不到 native 执行步骤")
+        self.assertLessEqual(total * 1.5, run_cap[0] * 60,
+                             f"native 实测合计 {total:.1f}s，步骤上限 {run_cap[0]}min 不足 1.5x 余量")
+        self.assertLessEqual(run_cap[0], job["timeout-minutes"], "native 步骤超时超过 job 上限")
+
 
 class BlenderLaneHygiene(unittest.TestCase):
     """2026-12-21 第二轮：分片车道没有锁版 Blender 时，可选 Blender 用例必须显式 SKIP。"""

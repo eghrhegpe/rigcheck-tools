@@ -13,7 +13,7 @@ name: ci
 
 on:
   push:
-    branches: [master, main, repair_armpit]   # 日常提交都在这个分支；只跑 master 等于没人看
+    branches: [master, main]   # 日常提交都在这些分支；repair_armpit 已无远端分支，2026-12-21 清掉死触发
   pull_request:
   workflow_dispatch:
     inputs:
@@ -67,13 +67,13 @@ jobs:
           REPLAY_REPORTS: ${{ inputs.reports_sha }}
           REPLAY_DIST: ${{ inputs.dist_sha }}
           REPLAY_ASSETS: ${{ inputs.assets_sha }}
-        timeout-minutes: 4
+        timeout-minutes: 3
         run: python3 core/ci_checkout_refs.py plan
 
   gate-checks:
     needs: checkout-refs
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - &checkout_docs
         name: 主仓（docs / 跨仓引用口径）
@@ -126,7 +126,7 @@ jobs:
           PIN_REPORTS: ${{ needs.checkout-refs.outputs.reports }}
           PIN_DIST: ${{ needs.checkout-refs.outputs.dist }}
           PIN_ASSETS: ${{ needs.checkout-refs.outputs.assets }}
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out gate-workspace.json
       - name: Publish gate input receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
@@ -140,7 +140,7 @@ jobs:
           python-version: "3.12"
 
       - name: 工具开发准备和预检（与本地同一入口）
-        timeout-minutes: 8
+        timeout-minutes: 6
         run: |
           python -m venv "$RUNNER_TEMP/rigcheck-venv"
           py="$RUNNER_TEMP/rigcheck-venv/bin/python"
@@ -151,13 +151,13 @@ jobs:
       - name: 开发预检自测
         id: devcheck_selftest
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: python main/_rigcheck/tests/test_devcheck.py
 
       - &three_deps
         name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
         timeout-minutes: 5
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: |
           set -euo pipefail
           THREE_VERSION=$(cat main/_rigcheck/defect_viewer/THREE_VERSION | tr -d '[:space:]')
@@ -183,7 +183,7 @@ jobs:
       - name: 真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调用）
         id: g01
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 3
         run: |
           echo "python $(python -V 2>&1) | uid=$(id -u) | shm=$(df -h /dev/shm | tail -1)"
           python -c "import sys; sys.path.insert(0, 'main/_rigcheck'); import tools.viewer.cdp_harness as c; print('发现浏览器:', c.EDGE or '（未找到）')"
@@ -201,7 +201,7 @@ jobs:
       - name: 查看器完整契约（夹具读数：四页 24 项，含深链/图层/边表/写回/台账筛选）
         id: g02
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 3
         run: |
           set +e
           python main/_rigcheck/tools/viewer/viewer_contract_check.py --fixture 2>&1 | tee /tmp/contract.log
@@ -218,7 +218,7 @@ jobs:
       - name: 查看器与 Playground JS 单测
         id: g03
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: |
           for f in main/_rigcheck/defect_viewer/js/*.test.mjs main/_rigcheck/playground/*.test.mjs; do
             echo "── $f"; node "$f" || exit 1
@@ -230,7 +230,7 @@ jobs:
         # 2026-12-11：全量口径在这棵树上必红——基线是几周前的，几个会话并行加了两百多个
         # 新件没登记，CI 又从来没跑到过这一步。闸的职责是拦本次提交带进来的东西，
         # 所以改用 --since（与 pre-commit 的 --staged 同一套判据、同一份 TOOLS 台账）。
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: |
           cd main/_rigcheck
           BASE=$(python3 core/ci_checkout_refs.py lint-base) || exit $?
@@ -248,7 +248,7 @@ jobs:
 
       - name: toollint 存量体检（全量，不阻塞：只为让欠账每天可见）
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: |
           cd main/_rigcheck && python toollint.py 2>&1 | tail -60 | tee /tmp/toollint_stock.log
 
@@ -261,7 +261,7 @@ jobs:
       - name: docs 指针（docs_pointer_fix --check；搬家后必跑）
         id: g05
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/docs/docs_pointer_fix.py main 2>&1 | tee /tmp/dpf.log
@@ -290,7 +290,7 @@ jobs:
           # 打开后那两条降级为计数提醒（输出里写明跳了几处），其余文档判据照旧判红；
           # 本机 pre-commit 不带这个变量，红线仍在作者机器上生效。
           RIGCHECK_EVIDENCE_PARTIAL: "1"
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/docs/docs_lint.py main 2>&1 | tee /tmp/docs_lint.log
@@ -307,7 +307,7 @@ jobs:
       - name: term_lint（术语歧义全量棘轮：裸「岛」/裸 canonical/旧别名「指针件」）
         id: g07
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/lint/term_lint.py main 2>&1 | tee /tmp/term_lint.log
@@ -321,7 +321,7 @@ jobs:
       - name: doc_scale（文档规模预算棘轮：总行数/现役行数只减不增）
         id: g08
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/docs/doc_scale.py main --check 2>&1 | tee /tmp/doc_scale.log
@@ -335,7 +335,7 @@ jobs:
       - name: entry_check（技能入口契约：AGENTS 行数/skill 声明/链接闭合/禁令句）
         id: g09
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           ( cd main && python _rigcheck/infrastructure/docs/entry_check.py ) 2>&1 | tee /tmp/entry_check.log
@@ -354,7 +354,7 @@ jobs:
       - name: 目标交接账（goal_ledger check all）
         id: g10
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           ( cd main/_rigcheck && python infrastructure/reports/goal_ledger.py check all ) 2>&1 | tee /tmp/goals.log
@@ -370,7 +370,7 @@ jobs:
       - name: 台账路径（ledger_paths --check：file 必须指向真实文件）
         id: g11
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/tools/asset/ledger_paths.py --check 2>&1 | tee /tmp/lp.log
@@ -389,7 +389,7 @@ jobs:
       - name: 干净检出三判据（cleanroom_audit --check）
         id: g12
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/ci/cleanroom_audit.py --check 2>&1 | tee /tmp/clean.log
@@ -405,7 +405,7 @@ jobs:
       - name: 函数内 import 遮蔽（shadow_import_gate --check；UnboundLocalError 静默 500 的根因）
         id: g13
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/tools/gate/shadow_import_gate.py --check 2>&1 | tee /tmp/shadow.log
@@ -419,7 +419,7 @@ jobs:
       - name: 导入可达性（import_smoke --check）
         id: g14
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/ci/import_smoke.py main/_rigcheck --check 2>&1 | tee /tmp/ism.log
@@ -436,7 +436,7 @@ jobs:
       - name: 判据尺子（rulebench --check-coverage）
         id: g15
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/ci/rulebench.py --check-coverage 2>&1 | tee /tmp/rb.log
@@ -452,7 +452,7 @@ jobs:
       - name: 阈值单源（check_thresholds --check）
         id: g16
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/lint/check_thresholds.py --check 2>&1 | tee /tmp/thr.log
@@ -469,7 +469,7 @@ jobs:
       - name: 纯几何合同（geom_contract --check：7 个已知缺陷夹具）
         id: g17
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/tools/gate/geom_contract.py --check 2>&1 | tee /tmp/geom.log
@@ -488,7 +488,7 @@ jobs:
       - name: 读数契约（dep_contract --check：主文件与旁挂 meta 必须同指纹）
         id: g18
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/tools/gate/dep_contract.py --check 2>&1 | tee /tmp/dep.log
@@ -506,7 +506,7 @@ jobs:
       - name: skip 债（skip_audit，obsolete/unclassified/超期即红）
         id: g19
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/tools/gate/skip_audit.py main/_rigcheck 2>&1 | tee /tmp/skip.log
@@ -523,7 +523,7 @@ jobs:
       - name: 并查集台账（dupfunc_scan --uf-ledger check）
         id: g20
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           shopt -s nullglob
@@ -547,7 +547,7 @@ jobs:
       - name: 证据摘要（evidence_summary --check，五态 + 棘轮）
         id: g21
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/tools/gate/evidence_summary.py --check 2>&1 | tee /tmp/ev.log
@@ -561,7 +561,7 @@ jobs:
       - name: 判据账本（criteria_audit --check，只减不增）
         id: g22
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           echo "::notice::审计根 $(git -C main/_rigcheck rev-parse --show-toplevel 2>&1) HEAD $(git -C main/_rigcheck rev-parse --short HEAD 2>&1) 跟踪py $(git -C main/_rigcheck ls-tree -r --name-only HEAD 2>/dev/null | grep -c '\.py$')"
@@ -578,7 +578,7 @@ jobs:
       - name: 同名模块双份账（dup_gate --check，只减不增）
         id: g23
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: |
           set +e
           python main/_rigcheck/infrastructure/lint/dup_gate.py --check 2>&1 | tee /tmp/dup.log
@@ -603,7 +603,7 @@ jobs:
           # CI 的数据克隆里没有 → 现算缩水 → 判「已过期」，而 --write 只会把缩水的表写回去。
           # 打开后这类块降级为计数提醒，其余块（tool-index / docs-index / adr-table）照旧判红。
           RIGCHECK_EVIDENCE_PARTIAL: "1"
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: |
           set +e
           python main/_rigcheck/run.py table main --check 2>&1 | tee /tmp/table.log
@@ -634,7 +634,7 @@ jobs:
           GATE_OUTCOMES: >-
             g01=${{ steps.g01.outcome }} g02=${{ steps.g02.outcome }} g03=${{ steps.g03.outcome }} g04=${{ steps.g04.outcome }} g05=${{ steps.g05.outcome }} g06=${{ steps.g06.outcome }} g07=${{ steps.g07.outcome }} g08=${{ steps.g08.outcome }} g09=${{ steps.g09.outcome }} g10=${{ steps.g10.outcome }} g11=${{ steps.g11.outcome }} g12=${{ steps.g12.outcome }} g13=${{ steps.g13.outcome }} g14=${{ steps.g14.outcome }} g15=${{ steps.g15.outcome }} g16=${{ steps.g16.outcome }} g17=${{ steps.g17.outcome }} g18=${{ steps.g18.outcome }} g19=${{ steps.g19.outcome }} g20=${{ steps.g20.outcome }} g21=${{ steps.g21.outcome }} g22=${{ steps.g22.outcome }} g23=${{ steps.g23.outcome }} g24=${{ steps.g24.outcome }}
           GATE_NAMES: "g01=真浏览器冒烟（启动无 JS 错 + __viewerReady + __V 可调;g02=查看器完整契约（夹具读数_四页 24 项，含深链/图层/边表/写回/台账筛选）;g03=查看器与 Playground JS 单测;g04=toollint（只判本分支相对基线的增量_存量另跑不阻塞）;g05=docs 指针（docs_pointer_fix --check_搬家后必跑）;g06=docs_lint（文档闸_问题必须 0_13 条提醒是基线，不判红）;g07=term_lint（术语歧义全量棘轮_裸「岛」/裸 canonical/旧别名「;g08=doc_scale（文档规模预算棘轮_总行数/现役行数只减不增）;g09=entry_check（技能入口契约_AGENTS 行数/skill 声明/链接;g10=目标交接账（goal_ledger check all）;g11=台账路径（ledger_paths --check_file 必须指向真实文件）;g12=干净检出三判据（cleanroom_audit --check）;g13=函数内 import 遮蔽（shadow_import_gate --check;g14=导入可达性（import_smoke --check）;g15=判据尺子（rulebench --check-coverage）;g16=阈值单源（check_thresholds --check）;g17=纯几何合同（geom_contract --check_7 个已知缺陷夹具）;g18=读数契约（dep_contract --check_主文件与旁挂 meta 必须;g19=skip 债（skip_audit，obsolete/unclassified/;g20=并查集台账（dupfunc_scan --uf-ledger check）;g21=证据摘要（evidence_summary --check，五态 + 棘轮）;g22=判据账本（criteria_audit --check，只减不增）;g23=同名模块双份账（dup_gate --check，只减不增）;g24=生成块新鲜度（run.py table --check）"
-        timeout-minutes: 2
+        timeout-minutes: 1
         run: |
           fail=0; total=0
           for kv in $GATE_OUTCOMES; do
@@ -671,7 +671,7 @@ jobs:
       - *checkout_assets
       - name: Verify each shard's input checkout
         env: *checkout_pins
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out workspace.json
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
@@ -679,7 +679,7 @@ jobs:
           cache: pip
           cache-dependency-path: main/_rigcheck/requirements-ci.txt
       - name: Prepare the regression environment
-        timeout-minutes: 8
+        timeout-minutes: 4
         run: |
           python -m venv "$RUNNER_TEMP/rigcheck-venv"
           "$RUNNER_TEMP/rigcheck-venv/bin/python" -m pip install -q -r main/_rigcheck/requirements-ci.txt -e main/_rigcheck
@@ -690,7 +690,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           RIGCHECK_NO_SYSTEM_BLENDER: "1"
         working-directory: main/_rigcheck
-        timeout-minutes: 17
+        timeout-minutes: 13
         run: python -W ignore infrastructure/ci/testrun.py --shard "$SHARD" --json ../../regression.json --native-blender
       - name: Publish shard report and checkout receipt
         if: always()
@@ -709,7 +709,7 @@ jobs:
     name: regression (native Blender CLI)
     needs: checkout-refs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 27
     steps:
       - *checkout_docs
       - *checkout_tools
@@ -718,7 +718,7 @@ jobs:
       - *checkout_assets
       - name: Verify native regression inputs
         env: *checkout_pins
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope gate --out workspace.json
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
@@ -733,7 +733,7 @@ jobs:
           key: blender-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('main/_rigcheck/infrastructure/ci/blender-linux-x64.lock') }}
       - name: Check digest and unpack the pinned Blender CLI
         shell: bash
-        timeout-minutes: 6
+        timeout-minutes: 5
         run: |
           test -f main/_rigcheck/infrastructure/ci/blender-linux-x64.lock
           blender=$(bash main/_rigcheck/infrastructure/ci/install_blender_cli.sh \
@@ -749,7 +749,7 @@ jobs:
           key: ${{ steps.blender-archive.outputs.cache-primary-key }}
       - name: Run native Blender CLI suites once
         working-directory: main/_rigcheck
-        timeout-minutes: 17
+        timeout-minutes: 19
         run: |
           python -m pip install -q -r requirements-ci.txt -e .
           # Workbench 出图套件（bind_views/pose_state/pose_shot）需要可用的 GL 显示；
@@ -828,7 +828,7 @@ jobs:
         env:
           PIN_DOCS: ${{ needs.checkout-refs.outputs.docs }}
           PIN_TOOLS: ${{ needs.checkout-refs.outputs.tools }}
-        timeout-minutes: 5
+        timeout-minutes: 1
         run: python3 main/_rigcheck/core/ci_checkout_refs.py record --scope binding --out binding-workspace.json
       - name: Publish binding input receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
@@ -843,17 +843,17 @@ jobs:
           cache-dependency-path: main/_rigcheck/requirements-bpy.txt
       # bpy 的 wheel 428MB，靠 setup-python 的 pip cache 落地；首次冷启动约 1-2 分钟。
       - name: Install headless Mesa for bpy rendering
-        timeout-minutes: 8
+        timeout-minutes: 4
         run: |
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers
       - name: 装 Blender 侧运行时
-        timeout-minutes: 12
+        timeout-minutes: 6
         run: python -m pip install -q -r main/_rigcheck/requirements-ci.txt -r main/_rigcheck/requirements-bpy.txt
       - name: 绑前闸门自测（合成骨架、零资产：T 姿 5° → OK / A 姿 80° → FAIL）
         # 批41：闸门本身也要有闸。生成的骨架是不是 T 姿，入口 require_tpose 看不见，
         # 出口 prebind_guard 才看得见；这里用合成骨架把两个判词钉住，不依赖任何 .blend/.glb。
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: |
           set +e
           (cd main/_rigcheck && python -W ignore bind/bind_prebind_selftest.py) 2>&1 | tee /tmp/prebind.log
@@ -865,7 +865,7 @@ jobs:
           exit "$rc"
 
       - name: 绑定/视图测试（清单见 bpy_tests.txt；known-fail 单列见 bpy_known_fail.txt）
-        timeout-minutes: 18
+        timeout-minutes: 12
         run: |
           set +e
           cd main/_rigcheck
@@ -927,19 +927,19 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: 按 README 安装（pip install -e .，不许靠源码路径）
-        timeout-minutes: 6
+        timeout-minutes: 4
         run: |
           python -m pip install --upgrade pip -q
           python -m pip install -e rigcheck
 
       - name: --help 与子命令在盘（console script 真装出来了）
-        timeout-minutes: 2
+        timeout-minutes: 1
         run: |
           rigcheck --help
           rigcheck quickcheck --help
 
       - name: 公开样例跑一遍（必须 FAIL、必须判出权重问题）
-        timeout-minutes: 3
+        timeout-minutes: 1
         run: |
           set +e
           rigcheck quickcheck rigcheck/fixtures/demo/demo_bad_rig.glb --target quest | tee /tmp/qc.log
@@ -953,6 +953,6 @@ jobs:
           exit 1
 
       - name: 单仓试用预检（与本地同一入口）
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: python infrastructure/ci/devcheck.py demo
         working-directory: rigcheck

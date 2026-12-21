@@ -932,7 +932,7 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 "test_bypass_log.py": 90,
                 # 2026-12-19：骨架工具族缺陷注入回归——每个用例起真 Blender 子进程（~3.5s/次），
                 # 三件拆分后单件实测 core 84s / cover+trim 33s / live+map 30s，默认 90s 太贴边。
-                "test_bone_p0_blender.py": 240,
+                "test_bone_p0_blender.py": 450,
                 "test_bone_p0_blender_cover_trim.py": 180,
                 "test_bone_p0_blender_live_map.py": 180,
                 # chain_*_blender 同样起多次真 Blender：gap 单跑 54s，并发/慢盘下 90s 会误判 TIMEOUT。
@@ -940,10 +940,14 @@ SLOW_TIMEOUT = {"test_side.py": 180, "test_gate_cache.py": 120, "test_regression
                 "test_chain_p0_blender.py": 180, "test_chain_p1_blender.py": 180,
                 "test_p0_blender.py": 180, "test_p1_blender.py": 180,
                 # 2026-12-21：步态基线 7 用例各起真 Blender 生成/跑 walk+run，本机实测 99s，默认 90s 必 TIMEOUT。
-                "test_anim_gait_blender.py": 240,
+                "test_anim_gait_blender.py": 360,
                 # 2026-12-21：CI 脆弱性实测，两件 live 测试权重 30.76s / 23.65s，
                 # 并发默认 60s 只有 ~2x 余量，机器抖动就会误判 TIMEOUT；抬高到 3x 以上。
-                "test_toollint_family_live.py": 180, "test_path_architecture_live.py": 150}
+                "test_toollint_family_live.py": 180, "test_path_architecture_live.py": 150,
+                # 2026-12-21 本机 xvfb+Blender 5.2.5 native 车道 24 件全 PASS 实测：以下 4 件 >20s，
+                # 按下限 3x 余量补/抬 SLOW_TIMEOUT（上面 bone_p0 127.6s→450、anim_gait 100.0s→360）。
+                "test_edge_weights_action.py": 180, "test_anim_defect_sweep.py": 180,
+                "test_rigify_mixed_blender.py": 120, "test_rigify_nla_blender.py": 120}
 
 
 def staged_tests():
