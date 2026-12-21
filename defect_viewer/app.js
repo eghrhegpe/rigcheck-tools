@@ -4085,8 +4085,8 @@ function sceneDiag() {
   };
 }
 
-/* 姿态证据卡点击查看候选：同资产/同类型版本/几何指纹核对 → 切到本资产 defect 3D → 选匹配姿态。
-   相机永远以“完整模型可见”为约束聚焦目标附近，不再把相机塞进包围盒；候选≠同版定位，状态分列。 */
+/* 姿态证据卡：核对同资产/同类型版本/几何指纹后切到 defect 3D，聚焦匹配骨边。
+   相机以完整模型可见为约束聚焦目标附近；候选≠同版定位，状态分列。 */
 function focusEvidencePose(p, bone) {
   if (typeof pickEvidenceEdge !== 'function') return 'unavailable';
   const pick = pickEvidenceEdge(p && p.edges, bone);

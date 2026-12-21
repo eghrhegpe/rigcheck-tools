@@ -43,13 +43,20 @@ def capture_rotation_modes(arm):
 
 
 def restore_rotation_modes(arm, modes, flush=None):
-    """按捕获表恢复 rotation_mode；缺失骨名忽略，恢复后再调用 flush（可空）。"""
-    for name, pb in _iter_named_pose_bones(arm):
-        mode = (modes or {}).get(name)
-        if mode and pb.rotation_mode != mode:
-            pb.rotation_mode = mode
-    if flush is not None:
-        flush()
+    """按捕获表逐骨恢复 rotation_mode；单骨失败只 WARN，不阻断其余骨，最后必 flush。"""
+    try:
+        for name, pb in _iter_named_pose_bones(arm):
+            mode = (modes or {}).get(name)
+            if not mode:
+                continue
+            try:
+                if pb.rotation_mode != mode:
+                    pb.rotation_mode = mode
+            except Exception as e:  # noqa: BLE001
+                _warn("bone %s rotation_mode restore failed" % name, e)
+    finally:
+        if flush is not None:
+            flush()
 
 
 @contextmanager
@@ -99,27 +106,35 @@ def capture_pose_transform(arm):
 
 
 def restore_pose_transform(arm, snap, flush=None):
-    """恢复 `capture_pose_transform` 捕获的完整姿态状态，最后调用 flush（可空）。"""
-    bones = (snap or {}).get("bones") or {}
-    for name, pb in _iter_named_pose_bones(arm):
-        st = bones.get(name)
-        if not st:
-            continue
-        pb.rotation_mode = st["mode"]
-        for c, mute in st["constraints"]:
+    """恢复完整姿态：每根骨/每项属性独立保护，单点失败只 WARN、不跳后续恢复，最终必 flush。"""
+    try:
+        bones = (snap or {}).get("bones") or {}
+        for name, pb in _iter_named_pose_bones(arm):
+            st = bones.get(name)
+            if not st:
+                continue
             try:
-                c.mute = mute
-            except Exception as e:  # noqa: BLE001  约束已不在时跳过，不阻塞其余恢复
-                _warn("constraint %s mute restore failed" % getattr(c, "name", "?"), e)
-        pb.matrix_basis = _copy_value(st["basis"])
-        if st.get("ik_fk") is not None:
-            try:
-                if "IK_FK" in pb.keys():
-                    pb["IK_FK"] = st["ik_fk"]
+                pb.rotation_mode = st["mode"]
             except Exception as e:  # noqa: BLE001
-                _warn("bone %s IK_FK restore failed" % name, e)
-    if flush is not None:
-        flush()
+                _warn("bone %s rotation_mode restore failed" % name, e)
+            for c, mute in (st.get("constraints") or []):
+                try:
+                    c.mute = mute
+                except Exception as e:  # noqa: BLE001  约束已不在时跳过，不阻塞其余恢复
+                    _warn("constraint %s mute restore failed" % getattr(c, "name", "?"), e)
+            try:
+                pb.matrix_basis = _copy_value(st["basis"])
+            except Exception as e:  # noqa: BLE001
+                _warn("bone %s matrix_basis restore failed" % name, e)
+            if st.get("ik_fk") is not None:
+                try:
+                    if "IK_FK" in pb.keys():
+                        pb["IK_FK"] = st["ik_fk"]
+                except Exception as e:  # noqa: BLE001
+                    _warn("bone %s IK_FK restore failed" % name, e)
+    finally:
+        if flush is not None:
+            flush()
 
 
 @contextmanager

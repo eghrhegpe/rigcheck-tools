@@ -121,15 +121,16 @@ def verdict(rows, limits, spike_limits=None):
 
 # ---------------- bpy 侧 ----------------
 def _preserve_pose(fn):
-    """扫描/取证退出（含异常）时统一清姿态、恢复 rotation_mode、刷新依赖图。"""
+    """扫描/取证退出（含异常）时恢复进入前的完整姿态（matrix_basis/mode/约束/IK_FK）并刷新依赖图。"""
     @functools.wraps(fn)
     def wrapper(arm, *args, **kwargs):
-        with _pose_state.preserve_rotation_modes(arm, clear=_clear, flush=_flush):
+        with _pose_state.preserve_pose_transform(arm, flush=_flush):
             return fn(arm, *args, **kwargs)
     return wrapper
 
 
 
+@_preserve_pose
 def _tpose_jump(arm, meshes):
     """rest（交叉手）→ T 这一大步的边长比，按档取最大；只用来判断「能不能摆开」。"""
     _clear(arm)
@@ -474,7 +475,7 @@ def tear_marks(arm, meshes, bone, ax, az, limit=2.75, cap=4000):
 
 def render_tear(arm, meshes, bone, ax, az, path, views="front", limit=2.75):
     """把超线边打成红点，灰模 X-Ray 出图（顶点色在 Workbench 上不可靠，改画几何）。"""
-    with _pose_state.preserve_rotation_modes(arm, clear=_clear, flush=_flush):
+    with _pose_state.preserve_pose_transform(arm, flush=_flush):
         return _render_tear_now(arm, meshes, bone, ax, az, path, views, limit)
 
 
@@ -535,80 +536,83 @@ def main(argv=None) -> int:
     xs = parse_range(o.get("x", "-60,60,30"), (-60, 60, 30))
     zs = parse_range(o.get("z", "-60,60,30"), (-60, 60, 30))
     arm, meshes = select_arm_meshes(bpy.data.objects)
-    role_diff = []
-    if o.get("roles"):
-        role_diff = enable_role_classification(meshes, arm)
-    tpose = str(o.get("tpose", "0")) not in ("0", "false", "no")
-    if tpose:
-        # 输入 blend 是「已摆姿势」版（见 tpose_base 的更正说明）：摆骨架到 T，再在 T 之上扫。
-        # 扫描基线也随之改成 T 姿态几何——否则「rest 交叉手 → T」这一大步会被算进每一格。
-        got = set_tpose(arm, bones, down_deg=float(o.get("tpose-down", 0)))
-        print("TPOSE 摆开 %d 骨：%s" % (len(got), ", ".join(sorted(got))))
-        conv = _tpose_jump(arm, meshes)
+    pose_snap = _pose_state.capture_pose_transform(arm)
+    try:
+        role_diff = []
+        if o.get("roles"):
+            role_diff = enable_role_classification(meshes, arm)
+        tpose = str(o.get("tpose", "0")) not in ("0", "false", "no")
+        if tpose:
+            # 输入 blend 是「已摆姿势」版（见 tpose_base 的更正说明）：摆骨架到 T，再在 T 之上扫。
+            # 扫描基线也随之改成 T 姿态几何——否则「rest 交叉手 → T」这一大步会被算进每一格。
+            got = set_tpose(arm, bones, down_deg=float(o.get("tpose-down", 0)))
+            print("TPOSE 摆开 %d 骨：%s" % (len(got), ", ".join(sorted(got))))
+            conv = _tpose_jump(arm, meshes)
+            for c in ("skin", "hair", "cloth"):
+                print("TPOSEJUMP %-5s 最坏 %.2fx（rest→T，只作参考，不计入判词）" % (c, conv[c]))
+        refine = int(o.get("refine", 0) or 0)
+        refine_top = int(o.get("refine-top", 3) or 3)
+        refine_mode = str(o.get("refine-mode", "legacy")).lower()
+        ablate = [x for x in str(o.get("ablate", "")).split(",") if x.strip()]
+        stats = {}
+        limits = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
+                  "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
+                  "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
+        rows = sweep(arm, meshes, bones, xs, zs, refine=refine, refine_top=refine_top,
+                     refine_mode=refine_mode, limits=limits, stats=stats, ablate=ablate)
+        worst, v = verdict(rows, limits)
         for c in ("skin", "hair", "cloth"):
-            print("TPOSEJUMP %-5s 最坏 %.2fx（rest→T，只作参考，不计入判词）" % (c, conv[c]))
-    refine = int(o.get("refine", 0) or 0)
-    refine_top = int(o.get("refine-top", 3) or 3)
-    refine_mode = str(o.get("refine-mode", "legacy")).lower()
-    ablate = [x for x in str(o.get("ablate", "")).split(",") if x.strip()]
-    stats = {}
-    limits = {"skin": float(o.get("limit-skin", rp.ACCEPT_STRETCH_SKIN)),
-              "hair": float(o.get("limit-hair", rp.ACCEPT_STRETCH_HAIR)),
-              "cloth": float(o.get("limit-cloth", rp.ACCEPT_STRETCH_CLOTH))}
-    rows = sweep(arm, meshes, bones, xs, zs, refine=refine, refine_top=refine_top,
-                 refine_mode=refine_mode, limits=limits, stats=stats, ablate=ablate)
-    worst, v = verdict(rows, limits)
-    for c in ("skin", "hair", "cloth"):
-        w = worst[c]
-        if w:
-            print("SWEEP %-5s 最坏 %.2fx（p99.9 %.2fx）@%s  bone=%s x=%+.0f z=%+.0f"
-                  % (c, w["ratio"], w["p999"], w["part"], w["bone"], w["x"], w["z"]))
-    top = worst_rows(rows, k=8)
-    for r in top:
-        print("SWEEPTOP %.2fx p999 %.2fx %-6s %-14s %s x=%+.0f z=%+.0f at%s"
-              % (r["ratio"], r["p999"], r["class"], r["part"], r["bone"], r["x"], r["z"], r["at"]))
-    print("SWEEPV %s (%d 格 × %d 件)" % (v, len(xs) * len(zs), len(meshes)))
-    if refine > 0:
-        print("SWEEP adaptive +%d 格（mode=%s top=%d/类 poses=%d elapsed=%.2fs）" % (
-            stats.get("refined_points", 0), refine_mode, refine_top,
-            stats.get("poses_scanned", 0), stats.get("elapsed_s", 0.0)))
-    res = {"tool_rev": SWEEP_REV, "bones": bones, "x": xs, "z": zs,
-           "limits": limits, "worst": worst, "verdict": v, "top": top,
-           "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff}}
-    if refine > 0:
-        mode_label = ("adaptive" if refine_mode in ("v1", "legacy", "adaptive")
-                      else ("risk" if refine_mode in ("risk", "v2")
-                            else ("sobol" if refine_mode == "sobol"
-                                  else ("direct" if refine_mode == "direct" else "uniform"))))
-        res["sampling"] = {"mode": mode_label, "refine_mode": refine_mode,
-                           "coarse_grid": [len(xs), len(zs)],
-                           "refined_top": refine_top,
-                           "refined_points": stats.get("refined_points", 0),
-                           "poses_scanned": stats.get("poses_scanned", 0),
-                           "elapsed_s": stats.get("elapsed_s", 0.0)}
-        if ablate:
-            res["sampling"]["ablate"] = ablate
-    if o.get("out"):
-        print("json → %s" % write_json(str(o["out"]), res, indent=1))
-    if o.get("heat"):
-        w = worst["cloth"]
-        if w:
-            for p in render_tear(arm, meshes, w["bone"], w["x"], w["z"], str(o["heat"]),
-                                 limit=limits["cloth"]):
-                print("SHOT %s" % p)
-    shotdir = o.get("shotdir")
-    if shotdir and int(o.get("shots", 0) or 0) > 0:
-        os.makedirs(str(shotdir), exist_ok=True)
-        for i, r in enumerate(top[:int(o["shots"])]):
-            with _pose_state.preserve_rotation_modes(arm, clear=_clear, flush=_flush):
-                if not _pose2(arm, r["bone"], r["x"], r["z"]):
-                    continue
-                from core.bone_render import _shoot as shoot_bones   # noqa: E402
-                p = os.path.join(str(shotdir), "sweep_%02d_%s_x%+d_z%+d.png"
-                                 % (i, r["bone"].replace("DEF-upper_arm.", ""), r["x"], r["z"]))
-                print("SHOT " + " ".join(shoot_bones(arm, meshes, [], p, "front")))
-    return 1 if v != "OK" else 0
-
+            w = worst[c]
+            if w:
+                print("SWEEP %-5s 最坏 %.2fx（p99.9 %.2fx）@%s  bone=%s x=%+.0f z=%+.0f"
+                      % (c, w["ratio"], w["p999"], w["part"], w["bone"], w["x"], w["z"]))
+        top = worst_rows(rows, k=8)
+        for r in top:
+            print("SWEEPTOP %.2fx p999 %.2fx %-6s %-14s %s x=%+.0f z=%+.0f at%s"
+                  % (r["ratio"], r["p999"], r["class"], r["part"], r["bone"], r["x"], r["z"], r["at"]))
+        print("SWEEPV %s (%d 格 × %d 件)" % (v, len(xs) * len(zs), len(meshes)))
+        if refine > 0:
+            print("SWEEP adaptive +%d 格（mode=%s top=%d/类 poses=%d elapsed=%.2fs）" % (
+                stats.get("refined_points", 0), refine_mode, refine_top,
+                stats.get("poses_scanned", 0), stats.get("elapsed_s", 0.0)))
+        res = {"tool_rev": SWEEP_REV, "bones": bones, "x": xs, "z": zs,
+               "limits": limits, "worst": worst, "verdict": v, "top": top,
+               "role_class": {"enabled": bool(o.get("roles")), "diff": role_diff}}
+        if refine > 0:
+            mode_label = ("adaptive" if refine_mode in ("v1", "legacy", "adaptive")
+                          else ("risk" if refine_mode in ("risk", "v2")
+                                else ("sobol" if refine_mode == "sobol"
+                                      else ("direct" if refine_mode == "direct" else "uniform"))))
+            res["sampling"] = {"mode": mode_label, "refine_mode": refine_mode,
+                               "coarse_grid": [len(xs), len(zs)],
+                               "refined_top": refine_top,
+                               "refined_points": stats.get("refined_points", 0),
+                               "poses_scanned": stats.get("poses_scanned", 0),
+                               "elapsed_s": stats.get("elapsed_s", 0.0)}
+            if ablate:
+                res["sampling"]["ablate"] = ablate
+        if o.get("out"):
+            print("json → %s" % write_json(str(o["out"]), res, indent=1))
+        if o.get("heat"):
+            w = worst["cloth"]
+            if w:
+                for p in render_tear(arm, meshes, w["bone"], w["x"], w["z"], str(o["heat"]),
+                                     limit=limits["cloth"]):
+                    print("SHOT %s" % p)
+        shotdir = o.get("shotdir")
+        if shotdir and int(o.get("shots", 0) or 0) > 0:
+            os.makedirs(str(shotdir), exist_ok=True)
+            for i, r in enumerate(top[:int(o["shots"])]):
+                with _pose_state.preserve_pose_transform(arm, flush=_flush):
+                    if not _pose2(arm, r["bone"], r["x"], r["z"]):
+                        continue
+                    from core.bone_render import _shoot as shoot_bones   # noqa: E402
+                    p = os.path.join(str(shotdir), "sweep_%02d_%s_x%+d_z%+d.png"
+                                     % (i, r["bone"].replace("DEF-upper_arm.", ""), r["x"], r["z"]))
+                    print("SHOT " + " ".join(shoot_bones(arm, meshes, [], p, "front")))
+        return 1 if v != "OK" else 0
+    finally:
+        _pose_state.restore_pose_transform(arm, pose_snap, flush=_flush)
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -170,3 +170,42 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
   tests.test_bind_flow_blender tests.test_bind_views_blender tests.test_anim_gait_blender \
   tests.test_bind_gate_blender tests.test_bind_probe_deform tests.test_ci_regression -v
 ```
+
+## 2026-12-21 检测链完整姿态事务：bind_audit + pose_sweep 恢复原始 matrix_basis
+
+- `core/pose_state.py` 加固恢复路径：
+  - `restore_rotation_modes` 逐骨 try/except，单骨失败只 WARN，不阻断其余骨；
+  - `restore_pose_transform` 对每根骨分别保护 `rotation_mode`、逐约束 `mute`、`matrix_basis`、`IK_FK`：任一属性恢复失败只记录 WARN，后续属性/骨骼继续恢复；
+  - 两函数都用外层 `try/finally` 保证 `flush` 无论恢复是否失败都会执行。
+- `bind/bind_audit.py` 主入口进入时 `capture_pose_transform(arm)`，退出（正常/提前返回/异常）统一 `restore_pose_transform`：
+  - 审计内部仍保留 `_clear(arm, modes)` 清临时姿态，但不再把进入前的非默认姿态统一清零；
+  - 原始 `matrix_basis`、`rotation_mode`（含四元数/欧拉混合）、约束 `mute`、`IK_FK` 全部恢复。
+- `core/pose_sweep.py` 全面迁移到 `preserve_pose_transform`：
+  - `_preserve_pose` 装饰器覆盖 `sweep` / `sweep_union` / `tear_marks`，并用于 `_tpose_jump`；
+  - `render_tear` 与 CLI `--shots` 摆姿块改用完整姿态事务；
+  - `main()` 在选到骨架后整体捕获姿态，退出恢复：`--tpose` 的 `_tpose_jump`、扫描与出图都包含在事务内；退出恢复进入前矩阵而不是清零。
+- 新增真实 Blender 回归 `tests/test_pose_transaction_blender.py` + `tests/pose_transaction_probe.py`（已登记 `NATIVE_BLENDER_TESTS`，现 15 项）：
+  - PassRig 夹具预置非默认姿态：`DEF-upper_arm.L` 四元数旋转 25°、`DEF-spine.003` XYZ 欧拉、`DEF-thigh.L` 四元数+平移、双约束一启用一静音、`IK_FK` 0.25/0.75；
+  - 连续执行 `bind_audit` 两次、`pose_sweep.sweep`、`sweep_union`、`tear_marks`、`pose_sweep.main(--tpose)`、`_pose2` 异常注入、异常后再扫；
+  - 每次均断言 `matrix_basis`（1e-5 容差）、`rotation_mode`、约束 `mute`、`IK_FK`、逐骨求值世界矩阵与进入前完全一致（恢复非默认姿态，不是清空）。
+- `tests/test_pose_state.py` 增补故障隔离单测（共 10 项）：模式 setter 抛错、矩阵 setter 抛错时其余属性/骨骼仍恢复、`flush` 必执行、WARN 记录。
+- 顺带修复 CI 已知两项红测：
+  - `core/verdicts.py` 明确映射 `CONSISTENT -> PASS`、`MISMATCH -> FAIL`（`tools/viewer/evidence_chain_audit.py` 新判词）；
+  - 缩短 `defect_viewer/app.js` 一处 >100 字注释块，并按既有重基线入口更新 `comment_budget_baseline.json`（原因已记账）。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_archgov
+python3 tests/test_bind_audit.py
+python3 -m unittest tests.test_pose_state -v
+python3 tests/test_comment_budget.py
+python3 tests/test_verdicts.py
+python3 tests/test_anim_gait_contract.py
+python3 tests/test_dep_direction.py
+python3 toollint.py --tier fast
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
+  tests.test_pose_state tests.test_pose_state_blender tests.test_pose_shot_blender \
+  tests.test_pose_transaction_blender tests.test_bind_flow_blender \
+  tests.test_bind_views_blender tests.test_anim_gait_blender tests.test_bind_gate_blender \
+  tests.test_bind_probe_deform tests.test_ci_regression -v
+```

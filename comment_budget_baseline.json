@@ -1,9 +1,9 @@
 {
- "total_chars": 25998,
+ "total_chars": 25792,
  "files": {
-  "app.js": 11884,
-  "index.html": 583,
-  "viewer.css": 1984,
+  "app.js": 11398,
+  "index.html": 601,
+  "viewer.css": 1817,
   "js/anim.js": 150,
   "js/cache.js": 206,
   "js/camera.js": 79,
@@ -14,6 +14,7 @@
   "js/defect_tabs.js": 35,
   "js/diff_rev.js": 126,
   "js/empty_stats.js": 38,
+  "js/evidence_scene.js": 53,
   "js/fetch_json.js": 221,
   "js/finding_glossary.js": 525,
   "js/finding_highlight.js": 1126,
@@ -25,7 +26,8 @@
   "js/outfit_scope.js": 128,
   "js/page_tabs.js": 266,
   "js/pose_chart.js": 38,
-  "js/pose_rows.js": 36,
+  "js/pose_evidence.js": 187,
+  "js/pose_rows.js": 66,
   "js/readout_contract.js": 399,
   "js/refimg.js": 150,
   "js/resolution_tag.js": 244,
@@ -37,6 +39,7 @@
   "js/stats_rows.js": 33,
   "js/texture.js": 128,
   "js/tools.js": 583,
+  "js/top_verdict.js": 84,
   "js/twoside.js": 169,
   "js/ui.js": 40,
   "js/util.js": 715,
@@ -46,7 +49,7 @@
   "js/uv_preview.js": 83,
   "js/variant_pool.js": 107,
   "js/variant_reads.js": 1306,
-  "js/viewport.js": 246,
+  "js/viewport.js": 321,
   "js/webgl_context_ui.js": 353
  },
  "history": [
@@ -79,6 +82,16 @@
    "date": "2026-12-21",
    "total": 25998,
    "reason": "2026-12-21 上游 finding_highlight.js 新交互说明与 app.js 注释头上移后按既有入口重基线（CI 修复轮）"
+  },
+  {
+   "date": "2026-12-21",
+   "total": 25713,
+   "reason": "2026-12-21 上游 02065238 查看器统一形变/变体/UV 工作台原语：index.html/pose_rows/viewport 注释随新布局增加，app.js 同步压缩且超长块已缩短；按既有入口重基线"
+  },
+  {
+   "date": "2026-12-21",
+   "total": 25792,
+   "reason": "2026-12-21 上游 02065238 + e7f5e3d2 查看器工作台与候选姿态取景改动：index.html/pose_rows/viewport/app.js 注释随新功能增长，超长块已缩短；按既有入口重基线"
   }
  ]
 }

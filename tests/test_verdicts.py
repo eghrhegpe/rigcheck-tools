@@ -49,7 +49,8 @@ class Mapping(unittest.TestCase):
                  "SPLIT_FAIL": "FAIL", "SPLIT_FAIL_REGEN": "FAIL", "SPLIT_PASS": "PASS",
                  "PASS_WITH_LIMITS": "WARN", "EYEDIAG_OK": "PASS", "MONOLITH": "WARN",
                  "NO_JUDGE": "SKIP", "UNTESTED": "SKIP", "GUARD_BLOCKED": "ERROR",
-                 "DIRECT": "PASS", "REPAIR": "WARN", "BLOCK": "ERROR"}
+                 "DIRECT": "PASS", "REPAIR": "WARN", "BLOCK": "ERROR",
+                 "CONSISTENT": "PASS", "MISMATCH": "FAIL"}
         for label, want in cases.items():
             self.assertEqual(V.normalize(label), want, label)
 

@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """core.pose_state 统一姿态状态保护层：正常/异常/清姿态抛错退出都必须恢复 rotation_mode。"""
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -244,6 +246,98 @@ class PoseTransformAndSceneTest(unittest.TestCase):
         self.assertEqual(pb.rotation_mode, "QUATERNION")
         self.assertEqual(pb.matrix_basis.x, 1.0)
         self.assertIs(pb.constraints[0].mute, False)
+
+
+class _FaultPB:
+    """可逐项注入恢复失败的假骨：用于证明单点失败不阻断其余恢复。"""
+    def __init__(self, name, x, mute, ik, fail_mode=False, fail_basis=False):
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "rotation_mode", "QUATERNION")
+        object.__setattr__(self, "matrix_basis", _Mat(x))
+        object.__setattr__(self, "constraints", [])
+        object.__setattr__(self, "_ik", ik)
+        object.__setattr__(self, "fail_mode", fail_mode)
+        object.__setattr__(self, "fail_basis", fail_basis)
+        self._cons = self.constraints
+
+    def __setattr__(self, key, value):
+        if key == "rotation_mode" and getattr(self, "fail_mode", False):
+            raise RuntimeError("mode setter boom")
+        if key == "matrix_basis" and getattr(self, "fail_basis", False):
+            raise RuntimeError("basis setter boom")
+        object.__setattr__(self, key, value)
+
+    def keys(self):
+        return ["IK_FK"] if self._ik is not None else []
+
+    def __getitem__(self, k):
+        if k == "IK_FK":
+            return self._ik
+        raise KeyError(k)
+
+    def __setitem__(self, k, v):
+        if k == "IK_FK":
+            object.__setattr__(self, "_ik", v)
+
+
+class PoseRestoreFaultIsolationTest(unittest.TestCase):
+    def _arm(self, pbs):
+        return type("A", (), {"pose": type("P", (), {"bones": pbs})()})()
+
+    def test_restore_pose_transform_isolates_each_bone_and_property(self):
+        a = _FaultPB("A", 1.0, False, 0.0)
+        a.constraints.append(_Con(False)); a._cons = a.constraints
+        b = _FaultPB("B", 2.0, True, None)
+        b.constraints.append(_Con(True)); b._cons = b.constraints
+        c = _FaultPB("C", 3.0, False, 0.0)
+        c.constraints.append(_Con(False)); c._cons = c.constraints
+        arm = self._arm([a, b, c])
+        snap = pose_state.capture_pose_transform(arm)
+        # A: mode 失败但 basis / constraint / IK_FK 仍应恢复；B: basis 失败但 mode/约束仍恢复；C 正常恢复
+        for pb, x in ((a, 9.0), (b, 8.0), (c, 7.0)):
+            pb.rotation_mode = "XYZ"
+            pb.matrix_basis = _Mat(x)
+            pb.constraints[0].mute = not pb.constraints[0].mute
+            if pb._ik is not None:
+                pb._ik = 0.5
+        a.fail_mode = True
+        b.fail_basis = True
+        flushed = []
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            pose_state.restore_pose_transform(arm, snap, flush=lambda: flushed.append("flush"))
+        self.assertEqual(a.rotation_mode, "XYZ")          # mode 失败保持现场
+        self.assertEqual(a.matrix_basis.x, 1.0)           # 其余属性仍恢复
+        self.assertEqual(a._cons[0].mute, False)
+        self.assertEqual(a._ik, 0.0)
+        self.assertEqual(b.rotation_mode, "QUATERNION")
+        self.assertEqual(b.matrix_basis.x, 8.0)           # basis 失败保持现场
+        self.assertEqual(b._cons[0].mute, True)
+        self.assertEqual(c.rotation_mode, "QUATERNION")   # 后续骨不受前两骨失败影响
+        self.assertEqual(c.matrix_basis.x, 3.0)
+        self.assertEqual(c._cons[0].mute, False)
+        self.assertEqual(c._ik, 0.0)
+        self.assertEqual(flushed, ["flush"])
+        self.assertIn("bone A rotation_mode restore failed", err.getvalue())
+        self.assertIn("bone B matrix_basis restore failed", err.getvalue())
+
+    def test_restore_rotation_modes_isolates_bone_failure_and_flushes(self):
+        a = _FaultPB("A", 1.0, False, None)
+        b = _FaultPB("B", 2.0, False, None)
+        arm = self._arm([a, b])
+        a.rotation_mode = "XYZ"
+        b.rotation_mode = "XYZ"
+        a.fail_mode = True
+        flushed = []
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            pose_state.restore_rotation_modes(
+                arm, {"A": "QUATERNION", "B": "QUATERNION"},
+                flush=lambda: flushed.append("flush"))
+        self.assertEqual(a.rotation_mode, "XYZ")
+        self.assertEqual(b.rotation_mode, "QUATERNION")
+        self.assertEqual(flushed, ["flush"])
+        self.assertIn("bone A rotation_mode restore failed", err.getvalue())
 
 
 if __name__ == "__main__":

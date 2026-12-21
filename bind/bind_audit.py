@@ -545,7 +545,7 @@ def _main_impl(argv=None) -> int:
         print("NO_ARMATURE_WITH_MESH")
         return 2
     modes = pose_state.capture_rotation_modes(arm)
-    ik_fk = {pb.name: float(pb["IK_FK"]) for pb in arm.pose.bones if "IK_FK" in pb.keys()}
+    pose_snap = pose_state.capture_pose_transform(arm)
     skipped, noop = [], []
     try:
         if unbound:
@@ -673,19 +673,13 @@ def _main_impl(argv=None) -> int:
             print(f"SHOTS {len(need)} 个越线姿态 -> {shots}")
         return 0 if not bad else 3
     finally:
-        try:
-            riglib.clear_pose(arm, keep_mode=True, flush=_flush)
-        finally:
-            pose_state.restore_rotation_modes(arm, modes, flush=_flush)
-            for name, val in ik_fk.items():
-                pb = arm.pose.bones.get(name) if hasattr(arm.pose.bones, "get") else None
-                if pb is not None and "IK_FK" in pb.keys():
-                    pb["IK_FK"] = val
-            _flush()
+        # 完整姿态事务：审计内部仍用 _clear 清临时姿态，但退出恢复进入前的真实
+        # matrix_basis / rotation_mode / 约束 mute / IK_FK，而不是统一归零。
+        pose_state.restore_pose_transform(arm, pose_snap, flush=_flush)
 
 
 def main(argv=None) -> int:
-    """入口：审计状态全部局部持有；无论正常返回还是中途抛异常，退出都恢复姿态/旋转模式/IK_FK。"""
+    """入口：审计状态全部局部持有；无论正常返回还是中途抛异常，退出都恢复进入前的完整姿态（matrix_basis/mode/约束/IK_FK）。"""
     return _main_impl(argv)
 
 
