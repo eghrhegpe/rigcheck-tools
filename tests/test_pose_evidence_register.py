@@ -90,5 +90,34 @@ class TestPoseEvidenceRegister(unittest.TestCase):
             self.assertEqual(rec["pose_evidence"]["asset"]["id"], "p")
 
 
+    def test_multi_asset_dir_prefers_primary_source_for_top_level_card(self):
+        with tempfile.TemporaryDirectory() as td:
+            evd = os.path.join(td, "ev"); os.makedirs(evd)
+            root = os.path.join(td, "dist"); adir = "千恋万花-丛雨"
+            primary, other = "a" * 64, "b" * 64
+            doc = {"asset": "congyu", "files": {"blend_sha": primary,
+                    "outfits": {"x": {"blend_sha": other}}},
+                    "pose_evidence": _doc("wrong_old", adir, other)}
+            self._write(os.path.join(root, adir, "asset.json"), doc)
+            st = os.path.join(td, "status.json")
+            self._write(st, {"assets": [{"dir": adir,
+                    "pose_evidence": _doc("wrong_old", adir, other)}]})
+            # 按文件名排序 a_school 在前但 SHA 不是主登记；z_private 才是主登记源。
+            self._write(os.path.join(evd, "pose_evidence_a_school.json"), _doc("a_school", adir, other))
+            self._write(os.path.join(evd, "pose_evidence_z_private.json"), _doc("z_private", adir, primary))
+            rows = reg.plan_registration(evd, root, st)
+            self.assertEqual([r["status"] for r in rows], ["eligible", "eligible"])
+            for r in rows:
+                r["_evidence_dir"] = evd
+            reg.apply_registration(rows, root, st)
+            with open(os.path.join(root, adir, "asset.json"), encoding="utf-8") as f:
+                a = json.load(f)
+            self.assertEqual(sorted(a["pose_evidences"].keys()), ["a_school", "z_private"])
+            self.assertEqual(a["pose_evidence"]["asset"]["id"], "z_private")
+            with open(st, encoding="utf-8") as f:
+                s = json.load(f)
+            self.assertEqual(s["assets"][0]["pose_evidence"]["asset"]["id"], "z_private")
+            self.assertEqual(sorted(s["assets"][0]["pose_evidences"].keys()), ["a_school", "z_private"])
+
 if __name__ == "__main__":
     unittest.main()

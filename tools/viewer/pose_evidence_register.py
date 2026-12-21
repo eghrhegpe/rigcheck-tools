@@ -90,9 +90,28 @@ def plan_registration(evidence_dir, library_root, status_path):
     return rows
 
 
+def _primary_source_shas(asset_doc):
+    """目录主登记源 SHA（files.blend_sha / files.glb_sha），用于多资产目录选首页首卡。"""
+    files = (asset_doc or {}).get("files")
+    out = set()
+    if isinstance(files, dict):
+        for key in ("blend_sha", "glb_sha"):
+            sha = files.get(key)
+            if isinstance(sha, str) and len(sha) == 64:
+                out.add(sha.lower())
+    return out
+
+
+def _evidence_source_sha(ev):
+    ver = ((ev or {}).get("asset") or {}).get("version") or {}
+    sha = ver.get("source_sha256")
+    return sha.lower() if isinstance(sha, str) else ""
+
+
 def apply_registration(rows, library_root, status_path, backup_dir=""):
     eligible = [r for r in rows if r.get("status") == "eligible"]
     asset_docs = {}
+    eligible_evs = {}
     applied = []
     for r in eligible:
         adir, aid = r["asset_dir"], r["asset_id"]
@@ -105,11 +124,29 @@ def apply_registration(rows, library_root, status_path, backup_dir=""):
             ev = json.load(f)
         mp = doc.get("pose_evidences") if isinstance(doc.get("pose_evidences"), dict) else {}
         mp = dict(mp); mp[aid] = ev; doc["pose_evidences"] = mp
+        eligible_evs.setdefault(adir, {})[aid] = ev
+        applied.append((adir, aid))
+    # 首页单一 `pose_evidence`：单资产目录直接用唯一证据；同目录多资产（例如
+    # 丛雨三套服装）优先选源 SHA 等于 asset.json.files 主登记 SHA 的那一份，
+    # 避免把「刀服」证据顶到「私服」主登记目录上造成 Viewer 身份条假失配。
+    for adir, (_fp, doc) in asset_docs.items():
+        primary = _primary_source_shas(doc)
         single = doc.get("pose_evidence")
         sid = (single.get("asset") or {}).get("id") if isinstance(single, dict) else ""
-        if not isinstance(single, dict) or not sid or sid == aid:
-            doc["pose_evidence"] = ev
-        applied.append((adir, aid))
+        if isinstance(single, dict) and sid and _evidence_source_sha(single) in primary:
+            continue
+        evs = eligible_evs.get(adir) or {}
+        chosen_aid = ""
+        for aid in sorted(evs):
+            if _evidence_source_sha(evs[aid]) in primary:
+                chosen_aid = aid
+                break
+        if chosen_aid:
+            doc["pose_evidence"] = evs[chosen_aid]
+        elif not isinstance(single, dict) or not sid:
+            first = sorted(evs)
+            if first:
+                doc["pose_evidence"] = evs[first[0]]
     # 写 asset.json（每个目录一次）
     backed = []
     if backup_dir:
@@ -124,22 +161,16 @@ def apply_registration(rows, library_root, status_path, backup_dir=""):
         with open(status_path, encoding="utf-8") as f:
             st = json.load(f)
         by_dir = {str(a.get("dir") or ""): a for a in (st.get("assets") or []) if isinstance(a, dict)}
-        for adir, aid in applied:
+        for adir, (fp, _doc_written) in asset_docs.items():
             rec = by_dir.get(adir)
             if rec is None:
                 continue
-            with open(os.path.join(library_root, adir, "asset.json"), encoding="utf-8") as f:
+            with open(fp, encoding="utf-8") as f:
                 adoc = json.load(f)
-            ev = ((adoc.get("pose_evidences") or {}).get(aid)
-                  if isinstance(adoc.get("pose_evidences"), dict) else None)
-            if not isinstance(ev, dict):
-                continue
-            mp = rec.get("pose_evidences") if isinstance(rec.get("pose_evidences"), dict) else {}
-            mp = dict(mp); mp[aid] = ev; rec["pose_evidences"] = mp
-            single = rec.get("pose_evidence")
-            sid = (single.get("asset") or {}).get("id") if isinstance(single, dict) else ""
-            if not isinstance(single, dict) or not sid or sid == aid:
-                rec["pose_evidence"] = ev
+            if isinstance(adoc.get("pose_evidences"), dict):
+                rec["pose_evidences"] = dict(adoc["pose_evidences"])
+            if isinstance(adoc.get("pose_evidence"), dict):
+                rec["pose_evidence"] = adoc["pose_evidence"]
         if backup_dir:
             b = os.path.join(backup_dir, "status.json")
             shutil.copy2(status_path, b); backed.append(b)
