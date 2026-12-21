@@ -1,4 +1,4 @@
-/* 姿态列表的排序与分档（2/4/8 倍），下标始终指原始数据。 */
+/* 姿态排序分档。 */
 
 export const POSE_BAND_EDGES = [2, 4, 8];
 const POSE_BAND_BG = ['#3a331d', '#3d2417', '#3a1d1d', '#3a1430'];
@@ -41,7 +41,6 @@ export function poseMatches(hay, over, q, overOnly = false) {
 }
 
 
-/* 证据定位记录（part/bone/deg）→ 当前 defect 读数里匹配的姿态下标；-1 表示未找到。 */
 export function matchEvidencePose(poses, row) {
   const bone = String((row && row.bone) || '');
   if (!bone || !Array.isArray(poses) || !poses.length) return -1;

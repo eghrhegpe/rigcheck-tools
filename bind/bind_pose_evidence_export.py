@@ -12,7 +12,6 @@
 """
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import sys
@@ -21,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from rigcheck_util import write_json  # noqa: E402
+from paths_hash import sha256_file  # noqa: E402
 
 SCHEMA = "pose_evidence_v1"
 
@@ -56,14 +56,6 @@ def _shadow_localization(shadow):
         })
     rows.sort(key=lambda r: (-(r.get("p999") or 0.0), str(r.get("part"))))
     return rows
-
-
-def _sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def build_evidence(asset_id, label, gate_doc, shadow_doc=None, asset_dir=None,
@@ -108,7 +100,7 @@ def build_evidence(asset_id, label, gate_doc, shadow_doc=None, asset_dir=None,
         version = {}
         if source_path:
             version["source_file"] = os.path.basename(source_path)
-            version["source_sha256"] = _sha256_file(source_path)
+            version["source_sha256"] = sha256_file(source_path)
         if geo_hash:
             version["geo_hash"] = geo_hash
         asset_meta["version"] = version

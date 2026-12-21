@@ -43,8 +43,10 @@ import tempfile
 from pathlib import Path
 
 EXPERIMENT = "whitebox_challenge"
-DEFAULT_REPORTS = "/home/user/dev/rigcheck-reports/gate"
-DEFAULT_ASSET_ROOT = "/home/user/dev/AI-3d-model-library"
+import paths_hash as _ph  # noqa: E402
+_ROOTS = _ph.get_roots()
+DEFAULT_REPORTS = str(_ROOTS.reports_root / "gate")
+DEFAULT_ASSET_ROOT = str(_ROOTS.assets_root)
 
 BOX_V = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
          (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]

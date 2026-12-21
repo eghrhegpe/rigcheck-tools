@@ -50,8 +50,10 @@ import zlib
 from pathlib import Path
 
 EXPERIMENT = "whitebox_label_sheet"
-DEFAULT_REPORTS = "/home/user/dev/rigcheck-reports/gate"
-DEFAULT_ASSET_ROOT = "/home/user/dev/AI-3d-model-library"
+import paths_hash as _ph  # noqa: E402
+_ROOTS = _ph.get_roots()
+DEFAULT_REPORTS = str(_ROOTS.reports_root / "gate")
+DEFAULT_ASSET_ROOT = str(_ROOTS.assets_root)
 VALID_LABELS = ("T", "A", "?")
 CONTROL_PARTS_PER_ASSET = 5
 DEFAULT_CONTROL_SEED = 20261221

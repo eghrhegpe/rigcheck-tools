@@ -7,6 +7,7 @@
 """
 import os
 import sys
+import tempfile
 import types
 from pathlib import Path
 
@@ -38,9 +39,9 @@ class _Arm:
 
 
 def self_test():
-    d = pd.parse_probe_deform_args(["--out", "/tmp/x.json"])
+    d = pd.parse_probe_deform_args(["--out", str(Path(tempfile.gettempdir()) / "x.json")])
     assert d.deg == 45.0 and not d.poses and d.height_pct == 0.9
-    o = pd.parse_probe_deform_args(["--out", "/tmp/x.json", "--poses", "--deg", "30", "--quick"])
+    o = pd.parse_probe_deform_args(["--out", str(Path(tempfile.gettempdir()) / "x.json"), "--poses", "--deg", "30", "--quick"])
     assert o.deg == 30.0 and o.poses and o.quick
     arm = _Arm([_B("DEF-upper_arm.L"), _B("DEF-thigh.L"), _B("DEF-helper", False)])
     bones, _ = pd.select_probe_bones(arm, types.SimpleNamespace(
