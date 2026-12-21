@@ -4,6 +4,11 @@
 name: ci-history
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/ci-history.yml'
+      - 'infrastructure/ci/ci_history.py'
   workflow_dispatch:
     inputs:
       run_id:
