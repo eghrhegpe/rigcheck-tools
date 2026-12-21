@@ -19,6 +19,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+from paths_hash import sha256_file  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 
