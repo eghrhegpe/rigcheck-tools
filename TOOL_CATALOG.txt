@@ -1063,6 +1063,7 @@ tools/uv/uvmap_backfill.py
 tools/uv/xatlas_pack.py
 tools/uv/xatlas_quad.py
 tools/viewer/apply_align_card.py
+tools/viewer/asset_admission.py
 tools/viewer/cdp_harness.py
 tools/viewer/clayqa.py
 tools/viewer/composite_verdict.py
