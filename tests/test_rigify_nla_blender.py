@@ -10,7 +10,11 @@ active driver Action：
   退出后完整状态一致；
 - 11 个采样帧全栈姿态指纹两两不同；
 - RIG / Metarig / 循环回卷帧 125 / 异常注入 / 恢复：5 次审计均不改变 NLA/曲线/
-  约束/IK_FK/清单/姿态，最终恢复基线。
+  约束/IK_FK/清单/姿态，最终恢复基线；
+- 额外两条默认静音的 Auto Blend 轨道（108..113 重叠窗）在真实 706 骨 RIG 上验证：
+  低轨 cyclic / 高轨非 cyclic 时间映射与直接 Action 全 0 误差；Auto 计划与上下文
+  隔离采样全 0 误差；两侧曲线覆盖自动斜坡、单侧高轨回落斜坡且回读仍是旧曲线值、
+  时间+影响叠加均与常量权重参考全 706 骨世界矩阵一致；恢复后完整状态与基线相等。
 """
 import json
 import os
@@ -54,7 +58,7 @@ class TestRigifyNlaBlender(unittest.TestCase):
             gen_log = (gen.stdout or "") + "\n" + (gen.stderr or "")
             self.assertEqual(gen.returncode, 0, gen_log[-4000:])
             self.assertIn("armatures=2 asset_meshes=16 bones_rig=706 bones_meta=159 "
-                          "actions=4 nla_tracks=3 driver_fcurves=2 "
+                          "actions=6 nla_tracks=5 driver_fcurves=4 "
                           "widget_collections=1 ui_texts=1", gen.stdout)
 
             r = subprocess.run(
@@ -74,17 +78,24 @@ class TestRigifyNlaBlender(unittest.TestCase):
                 self.assertEqual(len(fx["meshes"][name]), 8, name)
             self.assertFalse(set(fx["meshes"]["RIG-Metarig"]) & set(fx["meshes"]["Metarig"]))
             self.assertEqual(fx["actions"],
-                             ["rig_nla_add", "rig_nla_driver", "rig_nla_swing", "rigify_wave"])
+                             ["rig_auto_high", "rig_auto_low", "rig_nla_add",
+                              "rig_nla_driver", "rig_nla_swing", "rigify_wave"])
             self.assertEqual((fx["rig_action"], fx["rig_action_slot"], fx["meta_action"]),
                              ("rig_nla_driver", "OBRIG-Metarig", None))
             self.assertEqual(fx["rig_tracks"],
-                             ["rig_wave_track", "rig_nla_swing_track", "rig_nla_add_track"])
-            self.assertEqual(fx["driver_fcurve_count"], 2)
+                             ["rig_wave_track", "rig_nla_swing_track",
+                              "rig_nla_add_track", "rig_auto_low_track",
+                              "rig_auto_high_track"])
+            self.assertEqual(fx["driver_fcurve_count"], 4)
             self.assertEqual(sorted(fx["driver_fcurves"]), sorted([
                 'animation_data.nla_tracks["rig_nla_swing_track"]'
                 '.strips["rig_nla_swing_strip"].strip_time',
                 'animation_data.nla_tracks["rig_nla_add_track"]'
-                '.strips["rig_nla_add_strip"].strip_time']))
+                '.strips["rig_nla_add_strip"].strip_time',
+                'animation_data.nla_tracks["rig_auto_low_track"]'
+                '.strips["rig_auto_low_strip"].strip_time',
+                'animation_data.nla_tracks["rig_auto_high_track"]'
+                '.strips["rig_auto_high_strip"].strip_time']))
             self.assertGreaterEqual(fx["rig_constraint_bones"], 300)
             self.assertEqual(sorted(fx["rig_ik_fk"]),
                              ["thigh_parent.L", "thigh_parent.R",
@@ -121,6 +132,36 @@ class TestRigifyNlaBlender(unittest.TestCase):
             ad_infl = [k for k in add_s["fcurves"] if k["data_path"] == "influence"][0]
             self.assertEqual([[k[0], k[1]] for k in sw_infl["keys"]], SWING_INFL)
             self.assertEqual([[k[0], k[1]] for k in ad_infl["keys"]], ADD_INFL)
+            auto_lo_s = strips["rig_auto_low_track"]
+            auto_hi_s = strips["rig_auto_high_track"]
+            self.assertEqual((auto_lo_s["action"], auto_lo_s["blend_type"],
+                              auto_lo_s["scale"], auto_lo_s["frame_start"],
+                              auto_lo_s["frame_end"], auto_lo_s["use_animated_time"],
+                              auto_lo_s["use_animated_time_cyclic"],
+                              auto_lo_s["use_animated_influence"]),
+                             ("rig_auto_low", "REPLACE", 0.5, 101.0, 113.0,
+                              True, True, False))
+            self.assertEqual((auto_hi_s["action"], auto_hi_s["blend_type"],
+                              auto_hi_s["scale"], auto_hi_s["frame_start"],
+                              auto_hi_s["frame_end"], auto_hi_s["use_animated_time"],
+                              auto_hi_s["use_animated_time_cyclic"],
+                              auto_hi_s["use_animated_influence"]),
+                             ("rig_auto_high", "ADD", 0.5, 108.0, 120.0,
+                              True, False, False))
+            for auto_s in (auto_lo_s, auto_hi_s):
+                self.assertEqual((auto_s["action_frame_start"],
+                                  auto_s["action_frame_end"]),
+                                 (1.0, 25.0))
+            lo_infl = [k for k in auto_lo_s["fcurves"]
+                       if k["data_path"] == "influence"][0]
+            hi_infl = [k for k in auto_hi_s["fcurves"]
+                       if k["data_path"] == "influence"][0]
+            self.assertEqual([[k[0], k[1]] for k in lo_infl["keys"]],
+                             [[101.0, 0.2], [108.0, 0.2], [113.0, 0.8],
+                              [120.0, 0.8]])
+            self.assertEqual([[k[0], k[1]] for k in hi_infl["keys"]],
+                             [[101.0, 0.9], [108.0, 0.9], [113.0, 0.1],
+                              [120.0, 0.1]])
 
             plans = res["plans"]
             for key, track, strip in (("swing", "rig_nla_swing_track", "rig_nla_swing_strip"),
@@ -188,6 +229,102 @@ class TestRigifyNlaBlender(unittest.TestCase):
             self.assertEqual(res["fullstack_distinct_digests"], len(full))
             self.assertGreaterEqual(min(r["non_identity"] for r in full), 5)
             dig_by_frame = {r["frame"]: r["pose_digest"] for r in full}
+
+            aa = res["auto_anim"]
+            self.assertEqual(aa["frames"], [108, 109, 110, 111, 112, 113])
+            ts = aa["stats"]["time_raw_vs_direct"]
+            self.assertEqual(ts["matrix_abs"]["max"], 0.0)
+            self.assertEqual(ts["translation_mm"]["max"], 0.0)
+            self.assertGreater(ts["n_numeric"], 100000)
+            time_rows = {(r["key"], r["frame"]): r for r in aa["time_rows"]}
+            self.assertEqual(len(aa["time_rows"]), 12)
+            low_time_rows = [time_rows[("low", f)] for f in aa["frames"]]
+            high_time_rows = [time_rows[("high", f)] for f in aa["frames"]]
+            self.assertEqual([r["strip_time"] for r in low_time_rows],
+                             [25.0, 26.0, 27.0, 28.0, 29.0, 30.0])
+            self.assertEqual([r["mapped"] for r in low_time_rows],
+                             [0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+            self.assertEqual([r["clamped"] for r in low_time_rows],
+                             [1.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+            self.assertEqual([r["strip_time"] for r in high_time_rows],
+                             [4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+            self.assertEqual([r["mapped"] for r in high_time_rows],
+                             [4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+            for row in aa["time_rows"]:
+                self.assertLessEqual(row["world_max"], 1e-6, row)
+
+            auto_plans = aa["plans"]
+            for key, track, strip in (
+                    ("low", "rig_auto_low_track", "rig_auto_low_strip"),
+                    ("high", "rig_auto_high_track", "rig_auto_high_strip")):
+                p = auto_plans[key]
+                self.assertEqual((p["in_nla"], p["track"], p["strip"], p["domain"],
+                                  p["ambiguous"], p["timing_differs"]),
+                                 (True, track, strip, "nla_animated_scene",
+                                  False, False), key)
+                self.assertTrue(p["timing"]["use_animated_time"], key)
+                self.assertTrue(p["timing"]["use_animated_time_cyclic"] == (key == "low"),
+                                key)
+                self.assertFalse(p["timing"]["use_animated_influence"], key)
+                self.assertFalse(p["timing"]["use_auto_blend"], key)
+            self.assertEqual(auto_plans["low"]["window"], list(range(101, 114)))
+            self.assertEqual(auto_plans["high"]["window"], list(range(108, 121)))
+            self.assertEqual(len(aa["ctx_rows"]), 12)
+            for row in aa["ctx_rows"]:
+                self.assertEqual(row["world_max"], 0.0, row)
+            for rec in aa["ctx_restored"]:
+                self.assertTrue(rec["equal"], rec)
+                self.assertEqual(rec["diff"], [], rec)
+                st = rec["state"]
+                self.assertTrue(st["equal"] and st["semantic_equal"]
+                                and st["pose_equal"], st)
+                self.assertEqual(st["semantic_diff"], [])
+                self.assertEqual(st["pose_diff"], [])
+
+            infl_rows = aa["rows_influence"]
+            self.assertEqual([r["frame"] for r in infl_rows], aa["frames"])
+            self.assertEqual(len({r["pose_digest"] for r in infl_rows}), 6)
+            for row in infl_rows:
+                self.assertLessEqual(row["world_vs_curve_max"], 1e-6, row)
+                self.assertGreater(row["world_vs_ramp_max"], 1e-3, row)
+                self.assertEqual((row["blend_in_low"], row["blend_out_low"],
+                                  row["blend_in_high"], row["blend_out_high"]),
+                                 (0.0, 5.0, 5.0, 0.0), row)
+                self.assertAlmostEqual(row["strip_infl_low"], row["curve_low"],
+                                       places=4)
+                self.assertAlmostEqual(row["strip_infl_high"], row["curve_high"],
+                                       places=4)
+
+            one_rows = aa["rows_one_side"]
+            self.assertEqual([r["frame"] for r in one_rows], aa["frames"])
+            self.assertEqual(len({r["pose_digest"] for r in one_rows}), 6)
+            for row in one_rows:
+                self.assertLessEqual(row["world_vs_expected_max"], 1e-6, row)
+                self.assertGreater(row["world_vs_stale_readback_max"], 1e-3, row)
+                self.assertAlmostEqual(row["strip_infl_low"], 0.8, places=4)
+                self.assertAlmostEqual(row["high_curve_readback"],
+                                       row["curve_high_expected"], places=4)
+
+            time_infl_rows = aa["rows_time"]
+            self.assertEqual([r["frame"] for r in time_infl_rows], aa["frames"])
+            self.assertEqual(len({r["pose_digest"] for r in time_infl_rows}), 6)
+            self.assertEqual([r["mapped_low"] for r in time_infl_rows],
+                             [0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+            self.assertEqual([r["mapped_high"] for r in time_infl_rows],
+                             [4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+            for row in time_infl_rows:
+                self.assertLessEqual(row["world_vs_ref_max"], 1e-6, row)
+                self.assertAlmostEqual(row["strip_time_low"],
+                                       row["expected_strip_time_low"], places=3)
+                self.assertAlmostEqual(row["strip_time_high"],
+                                       row["expected_strip_time_high"], places=3)
+            rs = aa["restored_state"]
+            self.assertTrue(rs["equal"] and rs["full_equal"]
+                            and rs["semantic_equal"] and rs["pose_equal"], rs)
+            self.assertEqual(rs["semantic_diff"], [])
+            self.assertEqual(rs["pose_diff"], [])
+            self.assertEqual(rs["semantic_digest_before"],
+                             rs["semantic_digest_after"])
 
             rows = res["audit_rows"]
             calls = {c["label"]: c for c in rows}

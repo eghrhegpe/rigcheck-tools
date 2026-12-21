@@ -14,7 +14,14 @@
       Animated Influence；
       strip_time 键 101/113/125/137/149 -> 1/5.5/17.5/21/25；
       influence 键 -> 0.25/0.85/0.40/0.75/0.55；
-  - active Action `rig_nla_driver` 仅含两条 Strip 的 strip_time F-Curve（无骨骼曲线，
+  - 两条默认静音的 Auto Blend 轨道（场景重叠窗 108..113）：
+    * `rig_auto_low_track/rig_auto_low_strip`：动作 `rig_auto_low`，REPLACE，
+      101..113 / action 1..25 / scale=0.5，strip_time 键 101/108/113/120 -> 18/25/30/30，
+      cyclic Animated Strip Time 预置、Animated Influence 预置曲线（开关默认关闭）；
+    * `rig_auto_high_track/rig_auto_high_strip`：动作 `rig_auto_high`，ADD，
+      108..120 / action 1..25 / scale=0.5，strip_time 键 108/113/120 -> 4/9/9，
+      非 cyclic Animated Strip Time 预置、Animated Influence 预置曲线（开关默认关闭）；
+  - active Action `rig_nla_driver` 仅含四条 Strip 的 strip_time F-Curve（无骨骼曲线，
     避免隔离采样时被 active Action 的骨骼姿态污染）。
 
 用法：
@@ -44,6 +51,14 @@ SWING_INFL = ((101.0, 0.80), (113.0, 0.30), (125.0, 0.90),
               (137.0, 0.40), (149.0, 0.15))
 ADD_INFL = ((101.0, 0.25), (113.0, 0.85), (125.0, 0.40),
             (137.0, 0.75), (149.0, 0.55))
+AUTO_LOW_BONES = ("upper_arm_fk.L", "forearm_fk.L", "hand_fk.L",
+                  "spine_fk.002", "thigh_fk.L")
+AUTO_HIGH_BONES = ("upper_arm_fk.L", "hand_fk.R", "upper_arm_fk.R",
+                   "thigh_fk.R", "shin_fk.R")
+AUTO_TIME_LOW = ((101.0, 18.0), (108.0, 25.0), (113.0, 30.0), (120.0, 30.0))
+AUTO_TIME_HIGH = ((108.0, 4.0), (113.0, 9.0), (120.0, 9.0))
+AUTO_INFL_LOW = ((101.0, 0.2), (108.0, 0.2), (113.0, 0.8), (120.0, 0.8))
+AUTO_INFL_HIGH = ((101.0, 0.9), (108.0, 0.9), (113.0, 0.1), (120.0, 0.1))
 
 
 def _args():
@@ -143,7 +158,7 @@ def build(out_path):
     meta = bpy.data.objects["Metarig"]
     bpy.context.view_layer.objects.active = rig
     ad = rig.animation_data or rig.animation_data_create()
-    for bones in (SWING_BONES, ADD_BONES):
+    for bones in (SWING_BONES, ADD_BONES, AUTO_LOW_BONES, AUTO_HIGH_BONES):
         missing = [b for b in bones if b not in rig.pose.bones]
         assert not missing, "Rigify control bone missing: %s" % missing
 
@@ -162,6 +177,8 @@ def build(out_path):
 
     a_swing, _ = _make_rig_quat_action(rig, "rig_nla_swing", 0.26, 1, SWING_BONES)
     a_add, _ = _make_rig_quat_action(rig, "rig_nla_add", 0.18, 2, ADD_BONES)
+    a_auto_low, _ = _make_rig_quat_action(rig, "rig_auto_low", 0.22, 0, AUTO_LOW_BONES)
+    a_auto_high, _ = _make_rig_quat_action(rig, "rig_auto_high", 0.16, 2, AUTO_HIGH_BONES)
 
     t_sw = ad.nla_tracks.new()
     t_sw.name = "rig_nla_swing_track"
@@ -180,6 +197,26 @@ def build(out_path):
     _write_influence_curve(s_add, ADD_INFL)
     t_add.mute = False
 
+    t_lo = ad.nla_tracks.new()
+    t_lo.name = "rig_auto_low_track"
+    s_lo = _new_strip(t_lo, "rig_auto_low_strip", a_auto_low, rig,
+                      101, 113, 1, 25, blend="REPLACE", scale=0.5)
+    s_lo.use_animated_time = True
+    s_lo.use_animated_time_cyclic = True
+    _write_influence_curve(s_lo, AUTO_INFL_LOW)
+    s_lo.use_animated_influence = False
+    t_lo.mute = True
+
+    t_hi = ad.nla_tracks.new()
+    t_hi.name = "rig_auto_high_track"
+    s_hi = _new_strip(t_hi, "rig_auto_high_strip", a_auto_high, rig,
+                      108, 120, 1, 25, blend="ADD", scale=0.5)
+    s_hi.use_animated_time = True
+    s_hi.use_animated_time_cyclic = False
+    _write_influence_curve(s_hi, AUTO_INFL_HIGH)
+    s_hi.use_animated_influence = False
+    t_hi.mute = True
+
     drv = bpy.data.actions.new("rig_nla_driver")
     drv.use_fake_user = True
     dslot = drv.slots.new(id_type="OBJECT", name=rig.name)
@@ -187,7 +224,9 @@ def build(out_path):
     ad.action_slot = dslot
     ad.use_nla = True
     for trk, stp, keys in (("rig_nla_swing_track", "rig_nla_swing_strip", SWING_TIME),
-                           ("rig_nla_add_track", "rig_nla_add_strip", ADD_TIME)):
+                           ("rig_nla_add_track", "rig_nla_add_strip", ADD_TIME),
+                           ("rig_auto_low_track", "rig_auto_low_strip", AUTO_TIME_LOW),
+                           ("rig_auto_high_track", "rig_auto_high_strip", AUTO_TIME_HIGH)):
         path = 'animation_data.nla_tracks["%s"].strips["%s"].strip_time' % (trk, stp)
         strip = ad.nla_tracks[trk].strips[stp]
         for frame, value in keys:
@@ -196,7 +235,7 @@ def build(out_path):
     _set_linear(drv)
     n_fc = sum(len(cb.fcurves) for layer in drv.layers
                for st in layer.strips for cb in st.channelbags)
-    assert n_fc == 2, n_fc
+    assert n_fc == 4, n_fc
 
     assert meta.animation_data is None or meta.animation_data.action is None
     bpy.context.scene.frame_start = 1
@@ -206,7 +245,7 @@ def build(out_path):
     bpy.ops.wm.save_as_mainfile(filepath=out_path)
     widgets = [c for c in bpy.data.collections if c.name.startswith("WGTS_")]
     print("WROTE %s armatures=2 asset_meshes=16 bones_rig=%d bones_meta=%d "
-          "actions=%d nla_tracks=3 driver_fcurves=2 widget_collections=%d ui_texts=%d"
+          "actions=%d nla_tracks=5 driver_fcurves=4 widget_collections=%d ui_texts=%d"
           % (out_path, len(rig.data.bones), len(meta.data.bones), len(bpy.data.actions),
              len(widgets), len(bpy.data.texts)))
 

@@ -5,7 +5,10 @@
   - `rig_wave_track`（原 rigify_wave 动作，底层 REPLACE）；
   - `rig_nla_swing_track`（REPLACE + Cyclic Animated Strip Time + Animated Influence）；
   - `rig_nla_add_track`（ADD + Animated Strip Time + Animated Influence）；
-  - active Action `rig_nla_driver` 只驱动两条 Strip 的 strip_time。
+  - `rig_auto_low_track` / `rig_auto_high_track`（默认静音，帧 108..113 重叠窗）：
+    低轨 REPLACE + cyclic Animated Strip Time，高轨 ADD + 非 cyclic Animated Strip Time，
+    用于在真实 Rigify 上验收 Auto Blend × Animated Influence × Animated Strip Time；
+  - active Action `rig_nla_driver` 驱动上述四条 Strip 的 strip_time。
 验收内容：
 1. 关闭 influence 做时间映射对照：隔离 NLA 求值 vs 直接 Action 在映射帧
    （swing 用实测 cyclic 包裹公式，add 用 strip_time 钳制），对全部 706 骨世界矩阵
@@ -14,7 +17,10 @@
    全 706 骨矩阵误差统计 + 上下文退出恢复快照；
 3. 全栈姿态指纹在不同帧（边界/循环回卷/常规）相异；
 4. `--arm RIG-Metarig` / `--arm Metarig` 交替审计、循环回卷帧 125 审计、异常注入
-   与恢复：比较进入/退出/跨帧回刷完整状态（含 NLA/驱动曲线/约束/IK_FK/资产清单）。
+   与恢复：比较进入/退出/跨帧回刷完整状态（含 NLA/驱动曲线/约束/IK_FK/资产清单）；
+5. 真实 Rigify 上的 Auto Blend 组合：Auto 轨道时间映射、计划/上下文隔离采样、
+   Animated Influence 覆盖斜坡、单侧开关回读陷阱、Cyclic/非 Cyclic 时间叠加，
+   全部以全 706 骨世界矩阵对照并验证恢复初始 Auto 状态。
 """
 import contextlib
 import hashlib
@@ -55,6 +61,17 @@ ADD_INFL = ((101.0, 0.25), (113.0, 0.85), (125.0, 0.40),
             (137.0, 0.75), (149.0, 0.55))
 TIME_KEYS = {"swing": SWING_TIME, "add": ADD_TIME}
 INFL_KEYS = {"swing": SWING_INFL, "add": ADD_INFL}
+AUTO_TRACKS = ("rig_auto_low_track", "rig_auto_high_track")
+AUTO_PLAN_TRACKS = {
+    "low": ("rig_auto_low_track", "rig_auto_low_strip", "rig_auto_low"),
+    "high": ("rig_auto_high_track", "rig_auto_high_strip", "rig_auto_high"),
+}
+AUTO_ANIM_FRAMES = (108, 109, 110, 111, 112, 113)
+AUTO_TIME_LOW = ((101.0, 18.0), (108.0, 25.0), (113.0, 30.0), (120.0, 30.0))
+AUTO_TIME_HIGH = ((108.0, 4.0), (113.0, 9.0), (120.0, 9.0))
+AUTO_INFL_LOW = ((101.0, 0.2), (108.0, 0.2), (113.0, 0.8), (120.0, 0.8))
+AUTO_INFL_HIGH = ((101.0, 0.9), (108.0, 0.9), (113.0, 0.1), (120.0, 0.1))
+AUTO_INFL_LOW_CONST = ((101.0, 0.8), (120.0, 0.8))
 SAMPLE_FRAMES = (101, 105, 110, 113, 117, 124, 125, 126, 137, 148, 149)
 GROUPS = {
     "boundary": {101, 149},
@@ -122,6 +139,31 @@ def curve_value(keys, frame):
 
 def wrap_cyclic(action_frame, afs, afe):
     return (float(action_frame) - float(afs)) % (float(afe) - float(afs))
+
+
+def write_influence_curve(strip, keys):
+    strip.use_animated_influence = True
+    fc = strip.fcurves.find("influence")
+    if fc is None:
+        raise RuntimeError("strip.fcurves['influence'] missing")
+    fc.keyframe_points.clear()
+    for frame, value in keys:
+        kp = fc.keyframe_points.insert(float(frame), float(value))
+        kp.interpolation = "LINEAR"
+    fc.update()
+
+
+def auto_ramp_weights(frame):
+    w_low = 1.0 if frame <= 108 else (max(0.0, (113.0 - frame) / 5.0)
+                                       if frame < 113 else 0.0)
+    w_high = 0.0 if frame <= 108 else (min(1.0, (frame - 108.0) / 5.0)
+                                        if frame < 113 else 1.0)
+    return w_low, w_high
+
+
+def max_world_diff(a, b):
+    return max(abs(x - y) for bone in a
+               for x, y in zip(a[bone], b[bone]))
 
 
 def mapped_frame(key, strip_time):
@@ -337,6 +379,45 @@ def direct_rig_world(action_name, frame):
         steady(int(round(clamped)))
     else:
         eval_fraction(clamped)
+    return world_of(rig)
+
+
+def configure_auto_anim(frame, low_time=False, high_time=False,
+                        low_anim=False, high_anim=False, auto_blend=True):
+    drv = bpy.data.actions["rig_nla_driver"]
+    ad.action = drv
+    ad.action_slot = slot_for(rig, drv)
+    ad.use_nla = True
+    for t in ad.nla_tracks:
+        t.mute = t.name not in AUTO_TRACKS
+        for s in t.strips:
+            s.mute = False
+    lo = ad.nla_tracks["rig_auto_low_track"].strips["rig_auto_low_strip"]
+    hi = ad.nla_tracks["rig_auto_high_track"].strips["rig_auto_high_strip"]
+    lo.use_animated_time_cyclic = True
+    hi.use_animated_time_cyclic = False
+    for st, use_time, use_anim in ((lo, low_time, low_anim), (hi, high_time, high_anim)):
+        st.use_auto_blend = False
+        st.blend_in = 0.0
+        st.blend_out = 0.0
+        st.use_animated_time = bool(use_time)
+        st.use_animated_influence = bool(use_anim)
+    reset_pose(rig)
+    steady(105)
+    if auto_blend:
+        lo.use_auto_blend = True
+        hi.use_auto_blend = True
+    reset_pose(rig)
+    steady(frame)
+
+
+def auto_ref_world(frame, w_low, w_high, low_time=False, high_time=False):
+    lo = ad.nla_tracks["rig_auto_low_track"].strips["rig_auto_low_strip"]
+    hi = ad.nla_tracks["rig_auto_high_track"].strips["rig_auto_high_strip"]
+    write_influence_curve(lo, ((101.0, w_low), (120.0, w_low)))
+    write_influence_curve(hi, ((101.0, w_high), (120.0, w_high)))
+    configure_auto_anim(frame, low_time=low_time, high_time=high_time,
+                        low_anim=True, high_anim=True, auto_blend=False)
     return world_of(rig)
 
 
@@ -575,7 +656,228 @@ def audit_call(label, want_arm, frame, inject):
 
 audit_rows = [audit_call(*sc) for sc in SCENARIOS]
 
+# ---------- 5) 真实 Rigify Auto Blend × Animated Influence/Time 组合 ----------
+auto_lo = ad.nla_tracks["rig_auto_low_track"].strips["rig_auto_low_strip"]
+auto_hi = ad.nla_tracks["rig_auto_high_track"].strips["rig_auto_high_strip"]
+auto_initial = {}
+for key, strip in (("low", auto_lo), ("high", auto_hi)):
+    auto_initial[key] = {
+        "blend_type": strip.blend_type,
+        "blend_in": float(strip.blend_in), "blend_out": float(strip.blend_out),
+        "use_auto_blend": bool(strip.use_auto_blend),
+        "influence": float(strip.influence),
+        "use_animated_influence": bool(strip.use_animated_influence),
+        "use_animated_time": bool(strip.use_animated_time),
+        "use_animated_time_cyclic": bool(strip.use_animated_time_cyclic),
+        "mute": bool(strip.mute),
+        "fcurves": {
+            (fc.data_path, int(fc.array_index)): [
+                (float(k.co[0]), float(k.co[1]), str(k.interpolation))
+                for k in fc.keyframe_points]
+            for fc in strip.fcurves
+        },
+    }
+
+
+def restore_auto_initial():
+    for key, strip in (("low", auto_lo), ("high", auto_hi)):
+        init = auto_initial[key]
+        strip.use_animated_influence = False
+        strip.use_auto_blend = False
+        strip.blend_in = init["blend_in"]
+        strip.blend_out = init["blend_out"]
+        strip.use_animated_time = init["use_animated_time"]
+        strip.use_animated_time_cyclic = init["use_animated_time_cyclic"]
+        for fc in strip.fcurves:
+            keys = init["fcurves"].get((fc.data_path, int(fc.array_index)))
+            if keys is None:
+                continue
+            fc.keyframe_points.clear()
+            for x, y, interp in keys:
+                kp = fc.keyframe_points.insert(x, y)
+                kp.interpolation = interp
+            fc.update()
+        strip.influence = init["influence"]
+        strip.use_animated_influence = init["use_animated_influence"]
+        strip.mute = init["mute"]
+
+
+# 5a) 两个 Auto Strip 的时间映射（关 influence，临时 REPLACE，对全部 706 骨直接 Action 对照）
+auto_time_raw = {}
+for key, (track, strip_name, action_name) in AUTO_PLAN_TRACKS.items():
+    strip = ad.nla_tracks[track].strips[strip_name]
+    orig_blend = strip.blend_type
+    orig_anim = strip.use_animated_influence
+    strip.blend_type = "REPLACE"
+    strip.use_animated_influence = False
+    strip.use_auto_blend = False
+    configure_rig(tracks=(track,), frame=101)
+    auto_time_raw[key] = {}
+    for f in AUTO_ANIM_FRAMES:
+        reset_pose(rig)
+        steady(f)
+        st = float(strip.strip_time)
+        mapped = wrap_cyclic(st, 1.0, 25.0) if key == "low" else float(st)
+        auto_time_raw[key][f] = {
+            "world": world_of(rig), "strip_time": st, "mapped": mapped,
+            "clamped": max(1.0, min(25.0, mapped)),
+        }
+    strip.blend_type = orig_blend
+    strip.use_animated_influence = orig_anim
+
+auto_time_rows = []
+auto_time_pairs = []
+for key, (_, _, action_name) in AUTO_PLAN_TRACKS.items():
+    for f in AUTO_ANIM_FRAMES:
+        rec = auto_time_raw[key][f]
+        direct = direct_rig_world(action_name, rec["clamped"])
+        pairs = [(rec["world"], direct)]
+        auto_time_pairs.extend(pairs)
+        auto_time_rows.append({
+            "key": key, "frame": f,
+            "strip_time": round(rec["strip_time"], 4),
+            "mapped": round(rec["mapped"], 4),
+            "clamped": round(rec["clamped"], 4),
+            "world_max": round(max_world_diff(rec["world"], direct), 8),
+        })
+
+# 5a2) Auto 轨道计划/上下文采样：默认开关下隔离 NLA vs ActionEvaluationContext 全 706 骨对照
+auto_plans = {}
+auto_iso_raw = {}
+auto_ctx_rows = []
+auto_ctx_restored = []
+for key, (track, strip_name, action_name) in AUTO_PLAN_TRACKS.items():
+    act = bpy.data.actions[action_name]
+    plan = aae.build_action_plan(rig, [act])[0]
+    timing = plan.get("timing") or {}
+    auto_plans[key] = {
+        "in_nla": bool(plan.get("in_nla")),
+        "track": plan.get("track"), "strip": plan.get("strip"),
+        "domain": aae.plan_sampling_domain(plan),
+        "ambiguous": bool(plan.get("ambiguous")),
+        "timing_differs": bool(plan.get("timing_differs")),
+        "window": list(aae.plan_sampling_window(plan, step=1)[0]),
+        "timing": {k: timing.get(k) for k in (
+            "use_animated_time", "use_animated_time_cyclic", "use_animated_influence",
+            "use_auto_blend", "blend_type", "frame_start", "frame_end",
+            "action_frame_start", "action_frame_end")},
+    }
+    configure_rig(tracks=(track,), frame=101)
+    raw = {}
+    for f in AUTO_ANIM_FRAMES:
+        reset_pose(rig)
+        steady(f)
+        raw[f] = world_of(rig)
+    auto_iso_raw[key] = raw
+    configure_rig(tracks=ALL_TRACKS, frame=113)
+    before = full_snapshot()
+    ctx_w = {}
+    with aae.action_evaluation_context(rig, plan) as ctx:
+        for fr in ctx.samples(step=1):
+            f = fr["scene_frame"]
+            if f in AUTO_ANIM_FRAMES:
+                flush()
+                ctx_w[f] = world_of(rig)
+    after = full_snapshot()
+    diff = snapshot_diff(before, after)
+    state_cmp = compare_states(before, after, pose_tol=5e-4)
+    auto_ctx_restored.append({
+        "key": key, "equal": not diff, "diff": diff[:20],
+        "state": state_cmp,
+    })
+    for f in AUTO_ANIM_FRAMES:
+        auto_ctx_rows.append({
+            "key": key, "frame": f,
+            "world_max": round(max_world_diff(ctx_w[f], raw[f]), 8),
+        })
+
+# 5b) 两侧 Animated Influence 覆盖 Auto Blend 斜坡（706 骨世界矩阵对照常量曲线的无 Auto Blend 参考）
+auto_infl_rows = []
+for f in AUTO_ANIM_FRAMES:
+    w_l = curve_value(AUTO_INFL_LOW, f)
+    w_h = curve_value(AUTO_INFL_HIGH, f)
+    ramp_l, ramp_h = auto_ramp_weights(f)
+    write_influence_curve(auto_lo, AUTO_INFL_LOW)
+    write_influence_curve(auto_hi, AUTO_INFL_HIGH)
+    configure_auto_anim(f, low_time=False, high_time=False,
+                        low_anim=True, high_anim=True, auto_blend=True)
+    obs = world_of(rig)
+    props = {
+        "blend_in_low": round(float(auto_lo.blend_in), 4),
+        "blend_out_low": round(float(auto_lo.blend_out), 4),
+        "blend_in_high": round(float(auto_hi.blend_in), 4),
+        "blend_out_high": round(float(auto_hi.blend_out), 4),
+        "strip_infl_low": round(float(auto_lo.influence), 4),
+        "strip_infl_high": round(float(auto_hi.influence), 4),
+    }
+    ref_curve = auto_ref_world(f, w_l, w_h, low_time=False, high_time=False)
+    ref_ramp = auto_ref_world(f, ramp_l, ramp_h, low_time=False, high_time=False)
+    auto_infl_rows.append({
+        "frame": f,
+        "curve_low": round(w_l, 5), "curve_high": round(w_h, 5),
+        "auto_ramp_low": round(ramp_l, 5), "auto_ramp_high": round(ramp_h, 5),
+        "world_vs_curve_max": round(max_world_diff(obs, ref_curve), 8),
+        "world_vs_ramp_max": round(max_world_diff(obs, ref_ramp), 8),
+        "pose_digest": pose_digest(obs), **props,
+    })
+
+# 5c) 单侧 Animated Influence：低轨曲线覆盖，高轨关闭开关仍走 Auto Blend 斜坡
+auto_one_side_rows = []
+for f in AUTO_ANIM_FRAMES:
+    w_l = curve_value(AUTO_INFL_LOW_CONST, f)
+    ramp_l, ramp_h = auto_ramp_weights(f)
+    curve_h = curve_value(AUTO_INFL_HIGH, f)
+    write_influence_curve(auto_lo, AUTO_INFL_LOW_CONST)
+    write_influence_curve(auto_hi, AUTO_INFL_HIGH)
+    configure_auto_anim(f, low_time=False, high_time=False,
+                        low_anim=True, high_anim=False, auto_blend=True)
+    obs = world_of(rig)
+    high_readback = float(auto_hi.influence)
+    ref_expected = auto_ref_world(f, w_l, ramp_h, low_time=False, high_time=False)
+    ref_stale = auto_ref_world(f, w_l, high_readback, low_time=False, high_time=False)
+    auto_one_side_rows.append({
+        "frame": f,
+        "curve_low": round(w_l, 5), "auto_ramp_high": round(ramp_h, 5),
+        "curve_high_expected": round(curve_h, 5),
+        "high_curve_readback": round(high_readback, 5),
+        "world_vs_expected_max": round(max_world_diff(obs, ref_expected), 8),
+        "world_vs_stale_readback_max": round(max_world_diff(obs, ref_stale), 8),
+        "strip_infl_low": round(float(auto_lo.influence), 5),
+        "pose_digest": pose_digest(obs),
+    })
+
+# 5d) Animated Influence + Cyclic/非 Cyclic Animated Strip Time 同时存在
+auto_time_infl_rows = []
+for f in AUTO_ANIM_FRAMES:
+    w_l = curve_value(AUTO_INFL_LOW, f)
+    w_h = curve_value(AUTO_INFL_HIGH, f)
+    st_l = curve_value(AUTO_TIME_LOW, f)
+    st_h = curve_value(AUTO_TIME_HIGH, f)
+    mapped_l = wrap_cyclic(st_l, 1.0, 25.0)
+    mapped_h = float(st_h)
+    write_influence_curve(auto_lo, AUTO_INFL_LOW)
+    write_influence_curve(auto_hi, AUTO_INFL_HIGH)
+    configure_auto_anim(f, low_time=True, high_time=True,
+                        low_anim=True, high_anim=True, auto_blend=True)
+    obs = world_of(rig)
+    obs_st_l = float(auto_lo.strip_time)
+    obs_st_h = float(auto_hi.strip_time)
+    ref = auto_ref_world(f, w_l, w_h, low_time=True, high_time=True)
+    auto_time_infl_rows.append({
+        "frame": f,
+        "curve_low": round(w_l, 5), "curve_high": round(w_h, 5),
+        "strip_time_low": round(obs_st_l, 4), "strip_time_high": round(obs_st_h, 4),
+        "expected_strip_time_low": round(st_l, 4),
+        "expected_strip_time_high": round(st_h, 4),
+        "mapped_low": round(mapped_l, 4), "mapped_high": round(mapped_h, 4),
+        "world_vs_ref_max": round(max_world_diff(obs, ref), 8),
+        "pose_digest": pose_digest(obs),
+    })
+
+restore_auto_initial()
 configure_rig(tracks=ALL_TRACKS, frame=113)
+auto_final_state = compare_states(baseline, full_snapshot(), pose_tol=5e-4)
+
 final_snap = full_snapshot()
 final_diff = snapshot_diff(baseline, final_snap)
 final_state = compare_states(baseline, final_snap, pose_tol=5e-4)
@@ -600,6 +902,18 @@ result = {
     "sampling_rows": sampling_rows,
     "fullstack_rows": full_rows,
     "fullstack_distinct_digests": len(set(digests.values())),
+    "auto_anim": {
+        "frames": list(AUTO_ANIM_FRAMES),
+        "time_rows": auto_time_rows,
+        "stats": {"time_raw_vs_direct": matrix_stats(auto_time_pairs)},
+        "plans": auto_plans,
+        "ctx_rows": auto_ctx_rows,
+        "ctx_restored": auto_ctx_restored,
+        "rows_influence": auto_infl_rows,
+        "rows_one_side": auto_one_side_rows,
+        "rows_time": auto_time_infl_rows,
+        "restored_state": auto_final_state,
+    },
     "audit_rows": audit_rows,
     "baseline_state_digest": baseline_digest,
     "final": {"equal": not final_diff, "diff": final_diff[:24],
