@@ -1,7 +1,7 @@
 // pose_rows.js 的 node 单测（2026-12-06）：纯计算，无 DOM / 无服务。
 // 锁三件事：①按 max_mm 降序且同值稳定（原始下标不变）②分档阈值左闭右开
 // ③行字段只做搬运，不改数值（ratio/over/seamN/主骨）。
-import { poseOrder, poseBandIndex, poseBandBg, poseRowView, poseMatches, matchEvidencePose, POSE_BAND_EDGES } from './pose_rows.js';
+import { poseOrder, poseBandIndex, poseBandBg, poseRowView, poseMatches, matchEvidencePose, pickEvidenceEdge, POSE_BAND_EDGES } from './pose_rows.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, label) => {
@@ -84,6 +84,17 @@ const pose = (o = {}) => ({ label: 'p', max_mm: 10, over: 3, seam: [], bones: []
   ok(matchEvidencePose([poses[1], {...poses[1], axis: 'Z'}], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '没有唯一的同骨同号姿态不自动选');
   ok(matchEvidencePose([poses[1], {...poses[1], bones: ['DEF-thigh.R', 'DEF-spine']}], { bone: 'DEF-thigh.R', deg: 60 }) === 0, '排除多骨联动的近似姿态');
   ok(matchEvidencePose([], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '空姿态表返回 -1');
+}
+
+// ---- ⑥ 证据边聚焦：exact / fallback / unavailable 三态 ----
+{
+  const edges = [[0, 1, 12, 'spine', 'hip'], [2, 3, 5, 'upperarm_L', 'spine']];
+  ok(pickEvidenceEdge(edges, 'upperarm_L').state === 'exact', '命中目标骨骼边 → exact');
+  ok(pickEvidenceEdge(edges, 'upperarm_L').edge[0] === 2, 'exact 返回目标骨骼边而不是第一条');
+  ok(pickEvidenceEdge(edges, 'DEF-thigh.R').state === 'fallback', '未命中目标骨 → fallback');
+  ok(pickEvidenceEdge(edges, 'DEF-thigh.R').edge[0] === 0, 'fallback 明确退回第一条边');
+  ok(pickEvidenceEdge([], 'upperarm_L').state === 'unavailable', '没有边 → unavailable');
+  ok(pickEvidenceEdge(null, 'upperarm_L').state === 'unavailable', '缺 edges → unavailable');
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

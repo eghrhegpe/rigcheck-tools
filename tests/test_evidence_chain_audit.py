@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
+import json
+import os
+import tempfile
 import unittest
 from tools.viewer import evidence_chain_audit as au
 
 
 def _ev(verdict="FAIL CLOTH"):
     return {"schema": "pose_evidence_v1",
-            "asset": {"id": "a", "dir": "角色甲", "version": {"source_file": "a.blend", "source_sha256": "a" * 64}},
+            "asset": {"id": "a", "dir": "角色甲", "version": {"source_file": "a.blend",
+                "source_kind": "blend", "source_sha256": "a" * 64, "geo_hash": "geo1"}},
             "formal": {"verdict": verdict, "is_formal_authority": True},
             "shadow": {"enabled": True, "observation_only": True, "new_class_fail": ["skin"]},
             "localization": [{"part": "outfit", "p999": 5.0}],
@@ -22,6 +26,11 @@ class TestEvidenceChainAudit(unittest.TestCase):
         nover = _ev(); nover.pop("asset")
         self.assertEqual(au.classify_pose_evidence(nover)[0], "partial")
         self.assertIn("source_version_missing", au.classify_pose_evidence(nover)[1])
+        for bad in ("a" * 63, "z" * 64, "A" * 64):
+            b = _ev(); b["asset"]["version"]["source_sha256"] = bad
+            state, reasons = au.classify_pose_evidence(b)
+            self.assertEqual(state, "partial")
+            self.assertTrue(any(r.startswith("source_version_") for r in reasons))
         self.assertEqual(au.classify_pose_evidence(_ev())[0], "complete")
 
     def test_coverage_counts_real_manifest_rows(self):
@@ -34,6 +43,49 @@ class TestEvidenceChainAudit(unittest.TestCase):
         self.assertEqual(cov["characters"], 2)
         self.assertEqual(cov["evidence_states"], {"complete": 1, "partial": 0, "missing": 1})
         self.assertEqual(cov["evidence_complete_rate"], 0.5)
+        self.assertEqual(cov["version_bound"], 1)
+
+
+    def test_compare_three_unknown_mismatch_consistent(self):
+        a = _ev()
+        r = au.compare_three(a, a, a)
+        self.assertEqual(r["verdict"], "CONSISTENT")
+        self.assertEqual(r["problems"], [])
+        u = au.compare_three(a, None, a)
+        self.assertEqual(u["verdict"], "UNKNOWN")
+        self.assertEqual(u["states"], {"asset": "complete", "status": "missing", "viewer": "complete"})
+        self.assertIn("missing:status", u["problems"])
+        part = dict(a); part["localization"] = []
+        self.assertEqual(au.compare_three(a, part, a)["verdict"], "UNKNOWN")
+        bad_sha = _ev(); bad_sha["asset"] = {**bad_sha["asset"],
+            "version": {**bad_sha["asset"]["version"], "source_sha256": "b" * 64}}
+        m = au.compare_three(a, bad_sha, a)
+        self.assertEqual(m["verdict"], "MISMATCH")
+        self.assertTrue(any(p.startswith("source_sha256:") for p in m["problems"]))
+        bad_sh = _ev(); bad_sh["shadow"]["new_class_fail"] = ["hair"]
+        self.assertTrue(any(p.startswith("shadow_new_class_fail:")
+                            for p in au.compare_three(a, a, bad_sh)["problems"]))
+        bad_geo = _ev(); bad_geo["asset"] = {**bad_geo["asset"],
+            "version": {**bad_geo["asset"]["version"], "geo_hash": "geo2"}}
+        self.assertTrue(any(p.startswith("geo_hash:")
+                            for p in au.compare_three(a, a, bad_geo)["problems"]))
+
+    def test_audit_three_way_reads_real_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, "dist"); os.makedirs(os.path.join(root, "角色甲"))
+            ev = _ev()
+            with open(os.path.join(root, "角色甲", "asset.json"), "w", encoding="utf-8") as f:
+                json.dump({"pose_evidence": ev}, f)
+            st = os.path.join(td, "status.json")
+            with open(st, "w", encoding="utf-8") as f:
+                json.dump({"assets": [{"dir": "角色甲", "pose_evidence": ev}]}, f)
+            ok = au.audit_three_way({"a": ev}, library_root=root, status_path=st)
+            self.assertEqual(ok["summary"]["CONSISTENT"], 1)
+            with open(os.path.join(root, "角色甲", "asset.json"), "w", encoding="utf-8") as f:
+                json.dump({}, f)
+            unk = au.audit_three_way({"a": ev}, library_root=root, status_path=st)
+            self.assertEqual(unk["summary"]["UNKNOWN"], 1)
+            self.assertEqual(unk["rows"][0]["states"]["asset"], "missing")
 
     def test_consistency_and_unknown_not_pass(self):
         a = _ev(); b = _ev()

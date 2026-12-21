@@ -12,6 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from proc_io import parse_kv_argv
+from core.evidence_version import version_issue
+from core.pose_localization import validate_localization_row  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 
@@ -40,12 +42,16 @@ def validate(doc):
         if not isinstance(version, dict):
             problems.append("asset_version_not_object")
         else:
-            sha = version.get("source_sha256")
-            if sha is not None and (not isinstance(sha, str) or len(sha) != 64
-                                    or any(c not in "0123456789abcdef" for c in sha)):
-                problems.append("asset_source_sha256_invalid")
-            if sha is not None and not version.get("source_file"):
+            issue = version_issue(version)
+            if issue == "source_file_missing":
                 problems.append("asset_source_file_missing")
+            elif issue == "source_kind_unknown":
+                problems.append("asset_source_kind_unknown")
+            elif issue in ("not_string", "bad_length", "non_hex", "uppercase_not_allowed"):
+                problems.append("asset_source_sha256_invalid")
+                problems.append("asset_source_sha256_" + issue)
+            elif issue == "missing":
+                problems.append("asset_source_sha256_missing")
     if doc.get("schema") == "pose_evidence_v1":
         if iso.get("formal_equal_when_shadow_on") is False:
             problems.append("formal_changed_when_shadow_on")
@@ -53,6 +59,13 @@ def validate(doc):
             problems.append("localization_not_list")
         if not isinstance(doc.get("shadow_localization"), list):
             problems.append("shadow_localization_not_list")
+        for key in ("localization", "shadow_localization"):
+            rows = doc.get(key)
+            if isinstance(rows, list):
+                for i, row in enumerate(rows):
+                    issues = validate_localization_row(row)
+                    for issue in issues:
+                        problems.append("%s_target_invalid[%d]:%s" % (key, i, issue))
         if shadow.get("enabled"):
             for k in ("verdict_shadow", "mode", "extra_poses", "new_class_fail", "delta_p999"):
                 if k not in shadow:

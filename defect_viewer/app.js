@@ -37,7 +37,7 @@ import { pickUvPreviewVariant } from './js/uv_preview.js';
 import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
 import { poseChartHtml } from './js/pose_chart.js';
-import { poseOrder, poseRowView, poseMatches, matchEvidencePose } from './js/pose_rows.js';
+import { poseOrder, poseRowView, poseMatches, matchEvidencePose, pickEvidenceEdge } from './js/pose_rows.js';
 import { evidenceIdentity } from './js/pose_evidence.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
@@ -3970,7 +3970,21 @@ function clearPoseCandidate() {
   if (hud) { hud.hidden = true; hud.textContent = ''; }
 }
 
-function showPoseCandidate(bone, deg, index) {
+/* 姿态证据卡点击查看候选：同资产/同类型版本/几何指纹核对 → 切到本资产 defect 3D → 选匹配姿态并聚焦骨骼边。
+   这里只打开“候选姿态”，不宣称与原报告同版或同部件；骨骼边 exact/fallback/unavailable 单独披露。 */
+function focusEvidencePose(p, bone) {
+  if (typeof pickEvidenceEdge !== 'function') return 'unavailable';
+  const pick = pickEvidenceEdge(p && p.edges, bone);
+  if (pick.state === 'unavailable' || typeof pos === 'undefined' || !pos || !pos.length) return 'unavailable';
+  const rec = pick.edge;
+  const mid = new THREE.Vector3((pos[rec[0] * 3] + pos[rec[1] * 3]) / 2,
+    (pos[rec[0] * 3 + 1] + pos[rec[1] * 3 + 1]) / 2,
+    (pos[rec[0] * 3 + 2] + pos[rec[1] * 3 + 2]) / 2);
+  aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
+  return pick.state;
+}
+
+function showPoseCandidate(st) {
   const vp = $('viewport');
   if (!vp) return;
   let hud = $('evidenceLocateHud');
@@ -3980,9 +3994,22 @@ function showPoseCandidate(bone, deg, index) {
     hud.setAttribute('role', 'status');
     vp.append(hud);
   }
-  hud.hidden = false;
+  hud.hidden = !(st && st.candidate_found);
   hud.className = 'evidence-locate-hud warn';
-  hud.textContent = `候选姿态：${bone} ${deg}° · 姿态 #${index}（非同版定位）`;
+  if (!st || !st.candidate_found) { hud.textContent = ''; return; }
+  const yes = v => (v === true ? '✓' : (v === false ? '✗' : '未知'));
+  const focusText = st.focus_state === 'exact' ? 'exact（已定位到目标骨骼）'
+    : st.focus_state === 'fallback' ? 'fallback（仅聚焦其他边，未找到目标骨骼边）'
+    : 'unavailable（无可用几何）';
+  const verText = st.version_match === false ? '✗ 与当前登记不一致'
+    : st.version_match === true ? '✓ 与当前登记一致'
+    : `未知（${st.version_reason || '缺少同类型登记文件'}）`;
+  const geoText = st.geo_match === false ? `✗ 与当前不一致（证据 ${st.geo_hash}）`
+    : st.geo_match === true ? `✓ ${st.geo_hash}`
+    : st.geo_hash ? `${st.geo_hash}（当前未登记，无法比对）` : '未知（证据未绑定）';
+  hud.textContent = `候选姿态：${st.bone} ${st.deg ?? '—'}° · 姿态 #${st.candidate_pose}（非同版定位）\n`
+    + `骨骼边：${focusText}\n`
+    + `资产目录：${yes(st.asset_match)} · 文件 SHA256（${st.version_kind || '?'}）：${verText} · 几何指纹：${geoText}`;
 }
 
 async function locatePoseEvidence(ev, row) {
@@ -3990,11 +4017,15 @@ async function locatePoseEvidence(ev, row) {
   const asset = curAsset, outfit = curOutfit, tab = curTab, intent = _poseLocateSeq;
   const current = () => intent === _poseLocateSeq && asset === curAsset && outfit === curOutfit && tab === curTab;
   const id = evidenceIdentity(ev, {
-    assetDir: asset?.dir, assetId: asset?.asset_id, blendSha: asset?.files?.blend?.freeze_sha,
+    assetDir: asset?.dir, assetId: asset?.asset_id,
+    versions: {blend: asset?.files?.blend?.freeze_sha || '', glb: asset?.files?.glb?.freeze_sha || ''},
+    geoHash: asset?.geo_hash || '',
   });
   const locate = {ok: false, matched: false, candidate_found: false, part: row?.part, bone: row?.bone,
-    deg: row?.deg, asset_match: id.sameAsset, version_match: id.versionMatch, matched_pose: -1,
-    focus: false, asset: asset?.dir, version_checked: id.versionMatch !== null};
+    deg: row?.deg, asset_match: id.sameAsset, version_match: id.versionMatch, version_kind: id.kind || '',
+    version_reason: id.versionReason || '', source_file: id.sourceFile || '', source_sha: id.sourceSha || '',
+    geo_hash: id.geoHash || '', geo_match: id.geoMatch, matched_pose: -1, candidate_pose: -1,
+    focus: false, focus_state: 'unavailable', asset: asset?.dir, version_checked: id.versionMatch !== null};
   const refuse = (reason, text) => {
     locate.reason = reason;
     if (current()) { evidenceLocateState = locate; toast(text); }
@@ -4002,6 +4033,7 @@ async function locatePoseEvidence(ev, row) {
   };
   if (!id.ok || !row) return refuse('unverified_identity', id.sameAsset === false ? '证据不属于当前资产，未跳转'
     : id.versionMatch === false ? '证据与当前登记源件版本不一致，未跳转'
+    : id.geoMatch === false ? '证据与当前资产几何指纹不一致，未跳转'
     : '资产或登记源件身份未核对，未跳转；可继续阅读报告');
   const hit = matchAssetDefect(asset, 'defect_').meta;
   const owns = meta => meta?.asset === asset.dir && (!outfit || !meta.outfit || meta.outfit === outfit);
@@ -4022,8 +4054,10 @@ async function locatePoseEvidence(ev, row) {
   selectPose(index);
   locate.candidate_found = true;
   locate.candidate_pose = index;
+  locate.focus_state = focusEvidencePose(D.poses[index], row.bone);
+  locate.focus = locate.focus_state === 'exact';
   evidenceLocateState = locate;
-  showPoseCandidate(row.bone, row.deg, index);
+  showPoseCandidate(locate);
   toast('已打开候选姿态，未核验与原报告同版或同部件');
   return locate;
 }

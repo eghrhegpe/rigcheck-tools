@@ -32,9 +32,16 @@ class TestPoseEvidenceViewer(unittest.TestCase):
             self.assertEqual(len(ver["source_sha256"]), 64)
             self.assertEqual(ver["geo_hash"], "abc123")
             self.assertEqual(doc["asset"]["dir"], "角色甲")
+            self.assertEqual(ver["source_kind"], "blend")
             self.assertEqual(chk.validate(doc), [])
             bad = {**doc, "asset": {**doc["asset"], "version": {**ver, "source_sha256": "xyz"}}}
             self.assertIn("asset_source_sha256_invalid", chk.validate(bad))
+            up = {**doc, "asset": {**doc["asset"], "version": {**ver, "source_sha256": "A" * 64}}}
+            self.assertIn("asset_source_sha256_uppercase_not_allowed", chk.validate(up))
+            doc2 = pe.build_evidence("a", "甲", gate)
+            doc2["localization"] = [{"part": "body", "target": {"schema": "pose_localization_v1", "mesh_id": "body"}}]
+            probs = chk.validate(doc2)
+            self.assertTrue(any(p.startswith("localization_target_invalid[0]:") for p in probs))
 
 
 if __name__ == "__main__":

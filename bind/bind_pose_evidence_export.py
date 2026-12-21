@@ -19,7 +19,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
-from paths_hash import sha256_file  # noqa: E402
+from core.evidence_version import version_kind  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
 
@@ -60,7 +60,7 @@ def _shadow_localization(shadow):
 
 
 def build_evidence(asset_id, label, gate_doc, shadow_doc=None, asset_dir=None,
-                   source_path=None, geo_hash=None):
+                   source_path=None, geo_hash=None, source_kind=None):
     base_g6 = (gate_doc or {}).get("g6") or {}
     sh_g6 = (shadow_doc or gate_doc or {}).get("g6") or {}
     base_v = base_g6.get("verdict")
@@ -102,6 +102,7 @@ def build_evidence(asset_id, label, gate_doc, shadow_doc=None, asset_dir=None,
         if source_path:
             version["source_file"] = os.path.basename(source_path)
             version["source_sha256"] = sha256_file(source_path)
+            version["source_kind"] = source_kind or version_kind({"source_file": source_path})
         if geo_hash:
             version["geo_hash"] = geo_hash
         asset_meta["version"] = version
@@ -126,6 +127,8 @@ def main(argv=None):
     ap.add_argument("--asset-dir", default="", help="可选：资产库目录名（与 Viewer status.dir 对拍）")
     ap.add_argument("--source", default="", help="可选：实际扫描的 .blend，写入来源 sha256 绑定版本")
     ap.add_argument("--geo-hash", default="", help="可选：清单里的几何去重指纹")
+    ap.add_argument("--source-kind", default="", choices=["", "blend", "glb"],
+                    help="可选：来源文件类型（默认按 --source 后缀推断）")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     gate_doc = _read(a.gate)
@@ -134,7 +137,8 @@ def main(argv=None):
         doc = build_evidence(a.asset_id, a.label or a.asset_id, gate_doc, shadow_doc,
                              asset_dir=a.asset_dir or None,
                              source_path=a.source or None,
-                             geo_hash=a.geo_hash or None)
+                             geo_hash=a.geo_hash or None,
+                             source_kind=a.source_kind or None)
     except ValueError as e:
         print("POSE-EVIDENCE 拒绝导出：%s" % e)
         return 2

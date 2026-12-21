@@ -17,6 +17,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+from core.evidence_version import version_issue, version_kind  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 
@@ -35,10 +36,9 @@ def classify_pose_evidence(ev):
     asset = ev.get("asset") or {}
     if not asset.get("id"):
         reasons.append("asset_id_missing")
-    ver = asset.get("version") or {}
-    sha = ver.get("source_sha256") if isinstance(ver, dict) else None
-    if not (isinstance(sha, str) and len(sha) == 64):
-        reasons.append("source_version_missing")
+    issue = version_issue(asset.get("version"))
+    if issue:
+        reasons.append("source_version_" + issue)
     shadow = ev.get("shadow")
     if not isinstance(shadow, dict) or shadow.get("observation_only") is not True:
         reasons.append("shadow_missing_or_not_observation_only")
@@ -76,7 +76,8 @@ def audit_coverage(manifest, evidence_by_id):
         "characters": len(chars), "character_names": chars,
         "evidence_states": states,
         "evidence_complete_rate": round(states["complete"] / total, 4) if total else None,
-        "version_bound": sum(1 for r in rows if "source_version_missing" not in r["reasons"]),
+        "version_bound": sum(1 for r in rows if r["evidence_state"] != "missing"
+                             and not any(x.startswith("source_version_") for x in r["reasons"])),
         "rows": rows,
     }
 
@@ -120,6 +121,94 @@ def compare_layers(asset_ev, status_ev):
             "problems": problems, "viewer_display": display}
 
 
+def _evidence_summary(ev):
+    if not isinstance(ev, dict):
+        return None
+    a = ev.get("asset") or {}
+    ver = a.get("version") or {}
+    sh = ev.get("shadow") or {}
+    loc = ev.get("localization") or []
+    return {
+        "asset_id": a.get("id") or "",
+        "asset_dir": a.get("dir") or "",
+        "source_sha256": ver.get("source_sha256") or "",
+        "source_kind": version_kind(ver),
+        "geo_hash": ver.get("geo_hash") or "",
+        "formal_verdict": (ev.get("formal") or {}).get("verdict") or "",
+        "shadow_enabled": bool(sh.get("enabled")),
+        "shadow_new_class_fail": sorted(str(x) for x in (sh.get("new_class_fail") or [])),
+        "localization_parts": [str(x.get("part") or "") for x in loc if isinstance(x, dict)],
+    }
+
+
+def compare_three(asset_ev, status_ev, viewer_ev):
+    """asset.json ↔ status.json ↔ Viewer 输入 三方交叉核对。
+
+    任一方缺失或证据不完整 → UNKNOWN（不得默认一致）；三方完整且字段一致 → CONSISTENT；
+    任一字段不同 → MISMATCH。
+    """
+    sources = {"asset": asset_ev, "status": status_ev, "viewer": viewer_ev}
+    states = {}
+    problems = []
+    for k, doc in sources.items():
+        st, reasons = classify_pose_evidence(doc)
+        states[k] = st
+        if st == "missing":
+            problems.append("missing:" + k)
+        elif st == "partial":
+            problems.extend("incomplete:%s:%s" % (k, r) for r in reasons)
+    if problems:
+        return {"verdict": "UNKNOWN", "states": states, "problems": problems,
+                "summaries": {k: _evidence_summary(v) for k, v in sources.items()}}
+    sums = {k: _evidence_summary(v) for k, v in sources.items()}
+    keys = ("asset_id", "asset_dir", "source_sha256", "source_kind", "geo_hash",
+            "formal_verdict", "shadow_enabled", "shadow_new_class_fail",
+            "localization_parts")
+    mismatches = []
+    for key in keys:
+        vals = {k: sums[k].get(key) for k in ("asset", "status", "viewer")}
+        if len({repr(v) for v in vals.values()}) > 1:
+            mismatches.append("%s:%s" % (key, vals))
+    if mismatches:
+        return {"verdict": "MISMATCH", "states": states, "problems": mismatches, "summaries": sums}
+    return {"verdict": "CONSISTENT", "states": states, "problems": [], "summaries": sums}
+
+
+def _load_status_map(path):
+    if not path or not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    return {str(a.get("dir") or ""): a for a in (doc.get("assets") or []) if isinstance(a, dict)}
+
+
+def _asset_json_evidence(library_root, asset_dir):
+    if not library_root or not asset_dir:
+        return None
+    fp = os.path.join(library_root, asset_dir, "asset.json")
+    if not os.path.isfile(fp):
+        return None
+    with open(fp, encoding="utf-8") as f:
+        doc = json.load(f)
+    ev = doc.get("pose_evidence")
+    return ev if isinstance(ev, dict) else None
+
+
+def audit_three_way(ev_by_id, library_root="", status_path=""):
+    status_map = _load_status_map(status_path)
+    rows = []
+    for aid, viewer_ev in ev_by_id.items():
+        adir = ((viewer_ev or {}).get("asset") or {}).get("dir") or ""
+        asset_ev = _asset_json_evidence(library_root, adir)
+        srec = status_map.get(adir) or {}
+        status_ev = srec.get("pose_evidence") if isinstance(srec.get("pose_evidence"), dict) else None
+        r = compare_three(asset_ev, status_ev, viewer_ev)
+        rows.append({"asset_id": aid, "asset_dir": adir, "verdict": r["verdict"],
+                     "states": r["states"], "problems": r["problems"]})
+    counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in ("CONSISTENT", "UNKNOWN", "MISMATCH")}
+    return {"rows": rows, "summary": counts}
+
+
 def _load_evidence_dir(path, assets):
     out = {}
     if not path or not os.path.isdir(path):
@@ -137,6 +226,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--evidence-dir", default="")
+    ap.add_argument("--library-root", default="", help="可选：资产库 rigcheck-dist 根，读 <dir>/asset.json 的 pose_evidence")
+    ap.add_argument("--status", default="", help="可选：status.json，按 dir 核对 status.json 的 pose_evidence")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
     with open(a.manifest, encoding="utf-8") as f:
@@ -149,13 +240,16 @@ def main(argv=None):
         r = compare_layers(doc, doc)
         consistency.append({"asset_id": aid, "consistent": r["consistent"],
                             "problems": r["problems"], "viewer_display": r["viewer_display"]})
-    doc = {"tool": "evidence_chain_audit", "tool_rev": 1,
-           "coverage": cov, "consistency_selfcheck": consistency,
+    three = audit_three_way(ev, library_root=a.library_root, status_path=a.status)
+    doc = {"tool": "evidence_chain_audit", "tool_rev": 2,
+           "coverage": cov, "consistency_selfcheck": consistency, "three_way": three,
            "summary": {
                "assets": cov["total"], "armatures": cov["arms"], "characters": cov["characters"],
                "evidence_complete_rate": cov["evidence_complete_rate"],
                "evidence_states": cov["evidence_states"],
+               "version_bound": cov["version_bound"],
                "consistency_ok": all(x["consistent"] for x in consistency),
+               "three_way": three["summary"],
            }}
     if a.out:
         write_json(a.out, doc)
@@ -163,6 +257,8 @@ def main(argv=None):
           % (cov["total"], cov["arms"], cov["characters"],
              cov["evidence_states"]["complete"], cov["evidence_states"]["partial"],
              cov["evidence_states"]["missing"], cov["evidence_complete_rate"]))
+    print("THREE-WAY consistent=%d unknown=%d mismatch=%d"
+          % (three["summary"]["CONSISTENT"], three["summary"]["UNKNOWN"], three["summary"]["MISMATCH"]))
     return 0
 
 

@@ -14,7 +14,8 @@ const sample = {
   localization: [{part: "other_03", class: "cloth", p999: 81.1, bone: "DEF-thigh.R", deg: 60, spike_rate: 0.07}],
   shadow_localization: [{part: "body", class: "skin", p999: 2.5, bone: "DEF-upper_arm.L", x: -60, z: 60}],
 };
-const opts = {assetId: "tripo_x", assetDir: "千恋万花-丛雨", blendSha: SHA};
+const opts = {assetId: "tripo_x", assetDir: "千恋万花-丛雨",
+  versions: {blend: SHA, glb: "b".repeat(64)}};
 
 const node = (tag) => ({tag, children: [], dataset: {}, className: "", textContent: "", type: "",
   attrs: {}, setAttribute(k, v) { this.attrs[k] = v; },
@@ -33,20 +34,28 @@ test("model keeps formal and shadow verdicts isolated and binds identity", () =>
   assert.equal(m.identity.ok, true);
   assert.equal(m.identity.sameAsset, true);
   assert.equal(m.identity.versionMatch, true);
+  assert.equal(m.identity.kind, "blend");
+  assert.match(m.identity.geoText, /几何指纹：geo123（当前未登记/);
   const bad = poseEvidenceModel({schema: "x"}, opts);
   assert.equal(bad.ok, false);
   assert.equal(bad.state, "missing");
   assert.match(bad.error, /未知（证据缺失/);
-  const mismatch = poseEvidenceModel(sample, {...opts, assetDir: "别家角色", blendSha: "b".repeat(64)});
+  const mismatch = poseEvidenceModel(sample, {...opts, assetDir: "别家角色",
+    versions: {blend: "b".repeat(64), glb: "c".repeat(64)}});
   assert.equal(mismatch.identity.sameAsset, false);
   assert.equal(mismatch.identity.versionMatch, false);
   assert.equal(mismatch.identity.ok, false);
-  for (const version of [undefined, {...sample.asset.version, source_sha256: SHA.slice(0, 16)},
-    {...sample.asset.version, source_file: "source.glb"}]) {
-    const identity = poseEvidenceModel({...sample, asset: {...sample.asset, version}}, opts).identity;
-    assert.equal(identity.versionMatch, null);
-    assert.equal(identity.ok, false);
-  }
+  const onlyGlb = poseEvidenceModel(sample, {...opts, versions: {blend: "", glb: SHA}});
+  assert.equal(onlyGlb.identity.sameAsset, true);
+  assert.equal(onlyGlb.identity.versionMatch, null);
+  assert.match(onlyGlb.identity.versionText, /缺少同类型登记文件（blend）/);
+  assert.equal(onlyGlb.identity.ok, false);
+  const upper = poseEvidenceModel({...sample, asset: {...sample.asset, version: {...sample.asset.version, source_sha256: "A".repeat(64)}}}, opts);
+  assert.equal(upper.identity.versionMatch, null);
+  assert.match(upper.identity.versionText, /uppercase_not_allowed/);
+  const kind = poseEvidenceModel({...sample, asset: {...sample.asset, version: {...sample.asset.version, source_kind: "glb", source_file: "scan.glb"}}}, opts);
+  assert.equal(kind.identity.versionMatch, false);
+  assert.equal(kind.identity.kind, "glb");
 });
 
 test("render has four regions, separate samples, and working locate callbacks", () => {

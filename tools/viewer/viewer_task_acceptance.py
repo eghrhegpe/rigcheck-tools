@@ -163,8 +163,8 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     srec["pose_evidence"] = {
         "schema": "pose_evidence_v1", "tool_rev": 2,
         "asset": {"id": small, "dir": small, "label": small,
-                  "version": {"source_file": "fixture.blend", "source_sha256": fixture_sha,
-                              "geo_hash": "fixturegeo"}},
+                  "version": {"source_file": "fixture.blend", "source_kind": "blend",
+                              "source_sha256": fixture_sha, "geo_hash": "fixturegeo"}},
         "formal": {"verdict": "FAIL CLOTH", "is_formal_authority": True,
                    "worst": {"cloth": {"p999": 81.1, "max": 83.2, "part": "body"}}},
         "shadow": {"enabled": True, "observation_only": True, "mode": "risk",
@@ -472,12 +472,19 @@ async def task_locate_pose_evidence(viewer, shots: Path):
             "same_bone_part_deg": (loc.get("bone") == "upperarm_L" and loc.get("part") == "body"
                                    and loc.get("deg") == 45.0),
             "same_asset_version_verified": (loc.get("asset_match") is True
-                                            and loc.get("version_match") is True),
+                                            and loc.get("version_match") is True
+                                            and loc.get("version_kind") == "blend"),
             "entered_3d_stage": (obs.get("stageHidden") is False and obs.get("tab3dOn") is True
                                  and snap.get("tab") == "defect" and snap.get("dtab") == "3d"
                                  and snap.get("sel_pose") == 0),
-            "hud_visible": (hud.get("hidden") is False and "候选姿态：upperarm_L 45°" in hud.get("text", "")
-                            and "非同版定位" in hud.get("text", "")),
+            "focus_exact": loc.get("focus") is True and loc.get("focus_state") == "exact",
+            "hud_visible": (hud.get("hidden") is False
+                            and "候选姿态：upperarm_L 45°" in hud.get("text", "")
+                            and "非同版定位" in hud.get("text", "")
+                            and "骨骼边：exact（已定位到目标骨骼）" in hud.get("text", "")
+                            and "资产目录：✓" in hud.get("text", "")
+                            and "文件 SHA256（blend）：✓" in hud.get("text", "")
+                            and "几何指纹：fixturegeo" in hud.get("text", "")),
             "deform_overlay_present": ((snap.get("visible") or {}).get("deform", 0) > 0),
         }
         ok = all(checks.values()) and not (marks.get("errors") or [])

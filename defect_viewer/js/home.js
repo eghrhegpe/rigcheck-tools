@@ -173,7 +173,8 @@ export function createHomePane(ctx) {
       body.append(host);
       renderPoseEvidence(host, a.pose_evidence, {
         assetId: a.asset_id || '', assetDir: a.dir || '',
-        blendSha: a.files?.blend?.freeze_sha || '',
+        versions: {blend: a.files?.blend?.freeze_sha || '', glb: a.files?.glb?.freeze_sha || ''},
+        geoHash: a.geo_hash || '',
         onLocate: (row, i) => ctx.locatePoseEvidence?.(a.pose_evidence, row, i),
       });
     }

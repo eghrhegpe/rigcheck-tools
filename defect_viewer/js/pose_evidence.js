@@ -4,6 +4,23 @@ const LAYERS = ["formal", "shadow", "samples", "localization", "shadow_localizat
 const POSE_EVIDENCE_NEXT_TESTID = "vw-pose-next";
 const POSE_EVIDENCE_LOC_TESTID = "vw-pose-loc-btn";
 
+function versionKind(ver) {
+  const k = String((ver && ver.source_kind) || "").toLowerCase();
+  if (k === "blend" || k === "glb") return k;
+  const f = String((ver && ver.source_file) || "").toLowerCase();
+  if (f.endsWith(".blend")) return "blend";
+  if (f.endsWith(".glb")) return "glb";
+  return "";
+}
+
+function shaProblem(sha) {
+  if (!sha) return "missing";
+  if (sha.length !== 64) return "bad_length";
+  if (/[A-F]/.test(sha)) return "uppercase_not_allowed";
+  if (!/^[0-9a-f]{64}$/.test(sha)) return "non_hex";
+  return "";
+}
+
 export function evidenceIdentity(ev, opts = {}) {
   const a = (ev && ev.asset) || {};
   const ver = a.version || {};
@@ -14,23 +31,45 @@ export function evidenceIdentity(ev, opts = {}) {
   else if (a.id && ctxId) sameAsset = a.id === ctxId;
   else if (a.id && ctxDir) sameAsset = a.id === ctxDir;
   const sourceSha = typeof ver.source_sha256 === "string" ? ver.source_sha256 : "";
-  const curSha = typeof opts.blendSha === "string" ? opts.blendSha : "";
+  const kind = versionKind(ver);
+  const versions = opts.versions || (opts.blendSha ? {blend: opts.blendSha} : {});
+  const regSha = kind ? String(versions[kind] || "") : "";
+  const prob = shaProblem(sourceSha);
   let versionMatch = null;
-  if (/\.blend$/i.test(ver.source_file || "") && /^[0-9a-f]{64}$/i.test(sourceSha) && /^[0-9a-f]{64}$/i.test(curSha)) {
-    versionMatch = sourceSha.toLowerCase() === curSha.toLowerCase();
+  let versionReason = "";
+  if (prob) {
+    versionReason = prob === "missing" ? "证据未绑定来源版本" : `证据来源 SHA256 无效（${prob}）`;
+  } else if (!kind) {
+    versionReason = "证据来源类型未知";
+  } else if (!regSha) {
+    versionReason = `缺少同类型登记文件（${kind}）`;
+  } else {
+    versionMatch = sourceSha === regSha;
+    versionReason = versionMatch ? "" : `证据源 ${kind} 登记指纹不一致`;
   }
-  const assetText = sameAsset === true ? `同资产：✓ ${a.dir || a.id}`
-    : sameAsset === false ? `同资产：✗ 证据属于 ${a.dir || a.id || "未知"}，当前为 ${ctxDir || ctxId || "未知"}`
-    : "同资产：未知（证据或当前资产未绑定目录 ID）";
-  const sha8 = s => (s ? String(s).slice(0, 8) : "");
-  const versionText = versionMatch === true ? `登记源件：✓ sha256 ${sha8(sourceSha)}`
-    : versionMatch === false ? `登记源件：✗ 证据源 ${sha8(sourceSha)} ≠ 当前登记 ${sha8(curSha)}`
-    : sourceSha ? `登记源件：未知（欠缺完整摘要，证据源 ${sha8(sourceSha)}）`
-    : "登记源件：未知（证据未绑定来源版本）";
+  const geoHash = typeof ver.geo_hash === "string" ? ver.geo_hash : "";
+  const regGeo = typeof opts.geoHash === "string" ? opts.geoHash : "";
+  let geoMatch = null;
+  if (geoHash && regGeo) geoMatch = geoHash === regGeo;
+
+  const dirText = sameAsset === true ? `资产目录：✓ ${a.dir || a.id}`
+    : sameAsset === false ? `资产目录：✗ 证据属于 ${a.dir || a.id || "未知"}，当前为 ${ctxDir || ctxId || "未知"}`
+    : "资产目录：未知（证据或当前资产未绑定目录 ID）";
+  const sha8 = v => (v ? String(v).slice(0, 8) : "");
+  const kindLabel = kind ? `（${kind}）` : "";
+  const versionText = versionMatch === true ? `文件 SHA256${kindLabel}：✓ ${sha8(sourceSha)}`
+    : versionMatch === false ? `文件 SHA256${kindLabel}：✗ 证据源 ${sha8(sourceSha)} ≠ 当前登记 ${sha8(regSha)}`
+    : `文件 SHA256${kindLabel}：未知（${versionReason}）`;
+  const geoText = geoHash
+    ? (geoMatch === true ? `几何指纹：✓ ${geoHash}` : geoMatch === false
+      ? `几何指纹：✗ 证据 ${geoHash} ≠ 当前 ${regGeo}`
+      : `几何指纹：${geoHash}（当前未登记，无法比对）`)
+    : "几何指纹：未知（证据未绑定）";
   return {
-    sameAsset, versionMatch, sourceFile: ver.source_file || "", sourceSha,
-    geoHash: ver.geo_hash || "", assetText, versionText,
-    ok: sameAsset === true && versionMatch === true,
+    sameAsset, versionMatch, geoMatch, kind, sourceFile: ver.source_file || "",
+    sourceSha, geoHash, versionReason, dirText, versionText, geoText, assetText: dirText,
+    versionTextCombined: versionText,
+    ok: sameAsset === true && versionMatch === true && geoMatch !== false,
   };
 }
 
@@ -152,7 +191,7 @@ export function renderPoseEvidence(root, ev, opts = {}) {
     return {ok: false, state: m.state, error: m.error};
   }
   card.append(el(doc, "h3", m.title, "pose-evidence-title"));
-  const id = el(doc, "p", `${m.identity.assetText} · ${m.identity.versionText}`,
+  const id = el(doc, "p", `${m.identity.dirText} ｜ ${m.identity.versionText} ｜ ${m.identity.geoText}`,
     "pose-evidence-identity" + (m.identity.ok ? "" : " warn"));
   id.dataset.testid = "vw-pose-identity";
   id.dataset.sameAsset = m.identity.sameAsset === null ? "unknown" : String(m.identity.sameAsset);

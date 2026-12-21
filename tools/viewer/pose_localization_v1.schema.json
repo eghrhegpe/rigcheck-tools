@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pose_localization_v1.schema.json",
+  "title": "pose_localization_v1",
+  "type": "object",
+  "required": ["schema", "mesh_id", "mesh_source_hash", "space", "vertex_offset", "vertex_count", "vertex_ids", "face_ids", "bone", "pose_deg"],
+  "properties": {
+    "schema": {"const": "pose_localization_v1"},
+    "mesh_id": {"type": "string", "minLength": 1},
+    "mesh_part": {"type": "string", "minLength": 1},
+    "mesh_source_hash": {"type": "string", "minLength": 1},
+    "space": {"const": "gltf_yup_world"},
+    "vertex_offset": {"type": "integer", "minimum": 0},
+    "vertex_count": {"type": "integer", "minimum": 1},
+    "vertex_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+    "face_ids": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+    "bone": {"type": "string", "minLength": 1},
+    "pose_deg": {"type": "number"},
+    "class": {"enum": ["skin", "hair", "cloth"]}
+  },
+  "additionalProperties": true
+}

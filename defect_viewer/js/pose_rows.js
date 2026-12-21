@@ -53,3 +53,13 @@ export function matchEvidencePose(poses, row) {
   }
   return candidate;
 }
+
+
+/* 证据定位聚焦：优先命中目标骨骼的边；退回其他边必须标 fallback，不得冒充 exact。 */
+export function pickEvidenceEdge(edges, bone) {
+  if (!Array.isArray(edges) || !edges.length) return {state: "unavailable", edge: null};
+  const exact = edges.find(r => Array.isArray(r) && (r[3] === bone
+    || (typeof r[4] === "string" && r[4] === bone)));
+  if (exact) return {state: "exact", edge: exact};
+  return {state: "fallback", edge: edges[0]};
+}
