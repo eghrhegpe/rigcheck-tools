@@ -17,6 +17,14 @@ from diagnostics.experiment import whitebox_label_sheet as ls  # noqa: E402
 from diagnostics.experiment import whitebox_challenge as wc  # noqa: E402
 
 
+def _verified(item_id, label, ref=None, **kw):
+    rec = {"label": label, "candidate_ref": ref or ("ref-" + item_id),
+           "annotator": "alice", "reviewer": "bob",
+           "review_status": "reviewed"}
+    rec.update(kw)
+    return rec
+
+
 def _box_with_sheet(path):
     lines = []
     for x, y, z in wc.BOX_V:
@@ -63,19 +71,26 @@ class WhiteboxLabelSheet(unittest.TestCase):
             {"id": "d#BURIED#0-1", "rule": "BURIED_SHEET"},
             {"id": "e#CTRL#9", "rule": "CONTROL"},
         ]
-        labels = {"a#PART#0": "T", "b#PART#1": "A", "c#PART#2": "?"}
+        labels = {"a#PART#0": _verified("a#PART#0", "T"),
+                  "b#PART#1": _verified("b#PART#1", "A"),
+                  "c#PART#2": _verified("c#PART#2", "?")}
         got = ls.score_alert_items(items, labels)
         self.assertEqual(got["PART_WARN"]["T"], 1)
         self.assertEqual(got["PART_WARN"]["A"], 1)
         self.assertEqual(got["PART_WARN"]["?"], 1)
+        self.assertEqual(got["PART_WARN"]["verified"], 3)
         self.assertEqual(got["PART_WARN"]["precision"], 0.5)
         self.assertEqual(got["BURIED_SHEET"]["unlabeled"], 1)
         self.assertIsNone(got["BURIED_SHEET"]["precision"])
-        got2 = ls.score_alert_items(items, {"e#CTRL#9": "T"})
+        got2 = ls.score_alert_items(items, {"e#CTRL#9": _verified("e#CTRL#9", "T")})
         self.assertEqual(got2["CONTROL"]["missed_defects"], 1)
         self.assertIsNone(got2["CONTROL"]["precision"])
+        # 旧字符串标签不再直接计分
+        legacy = ls.score_alert_items(items, {"a#PART#0": "T"})
+        self.assertEqual(legacy["PART_WARN"]["T"], 0)
+        self.assertEqual(legacy["PART_WARN"]["unverified"], 1)
         with self.assertRaises(ValueError):
-            ls.score_alert_items(items, {"a#PART#0": "X"})
+            ls.score_alert_items(items, {"a#PART#0": {"label": "X"}})
 
     def test_markdown_contains_candidates_and_summary(self):
         with tempfile.TemporaryDirectory() as td:
@@ -179,13 +194,23 @@ class WhiteboxLabelSheet(unittest.TestCase):
                 return ls.build_sheet(root / "old", root, labels, self_intersect=False)
 
             old = next(i for i in build()["assets"][0]["items"] if i["rule"] == "CONTROL")
-            record = {old["id"]: {"candidate_ref": old["candidate_ref"], "label": "T"}}
+            record = {old["id"]: {
+                "candidate_ref": old["candidate_ref"], "label": "T",
+                "annotator": "alice", "reviewer": "bob",
+                "review_status": "reviewed"}}
             self.assertEqual(build(record)["label_summary"]["CONTROL"]["T"], 1)
             self.assertEqual(build({old["id"]: "T"})["counts"]["unverified_labels"], 1)
+            pending = {old["id"]: dict(record[old["id"]], review_status="pending")}
+            pending_doc = build(pending)
+            self.assertEqual(pending_doc["label_summary"]["CONTROL"]["T"], 0)
+            self.assertEqual(pending_doc["label_summary"]["CONTROL"]["pending"], 1)
+            self.assertIsNone(pending_doc["label_summary"]["CONTROL"]["estimated_missed_parts"])
             full = {old["id"]: {"candidate_ref": old["candidate_ref"],
                                 "candidate_id": old["id"],
                                 "source_mesh_sha256": old["source_mesh_sha256"],
-                                "evidence_grade": "PART_ONLY", "label": "A"}}
+                                "evidence_grade": "PART_ONLY", "label": "A",
+                                "annotator": "alice", "reviewer": "bob",
+                                "review_status": "reviewed"}}
             full_doc = build(full)
             ann = next(i for i in full_doc["assets"][0]["items"]
                        if i["id"] == old["id"])["annotation"]
@@ -308,16 +333,18 @@ class WhiteboxLabelSheet(unittest.TestCase):
             {"id": "c#CTRL#1", "rule": "CONTROL", "sampling_probability": 0.25},
             {"id": "c#CTRL#2", "rule": "CONTROL", "sampling_probability": 0.25},
         ]
-        labels = {"a#PART#0": "T", "b#PART#1": "T", "c#CTRL#1": "T"}
+        labels = {"a#PART#0": _verified("a#PART#0", "T"),
+                  "b#PART#1": _verified("b#PART#1", "T"),
+                  "c#CTRL#1": _verified("c#CTRL#1", "T")}
         got = ls.score_alert_items(items, labels)
         self.assertEqual(got["CONTROL"]["stat_unit"], "part")
         self.assertEqual(got["CONTROL"]["missed_parts"], 1)
         self.assertIsNone(got["CONTROL"]["estimated_missed_parts"])
-        labels["c#CTRL#2"] = "?"
+        labels["c#CTRL#2"] = _verified("c#CTRL#2", "?")
         self.assertIsNone(ls.score_alert_items(items, labels)["CONTROL"]["estimated_missed_parts"])
-        labels["c#CTRL#2"] = "A"
+        labels["c#CTRL#2"] = _verified("c#CTRL#2", "A")
         self.assertAlmostEqual(ls.score_alert_items(items, labels)["CONTROL"]["estimated_missed_parts"], 4.0)
-        labels["c#CTRL#1"] = "A"
+        labels["c#CTRL#1"] = _verified("c#CTRL#1", "A")
         self.assertEqual(ls.score_alert_items(items, labels)["CONTROL"]["estimated_missed_parts"], 0.0)
         self.assertNotIn("recall_estimate", got["CONTROL"])
         self.assertIsNone(got["CONTROL"]["overall_recall_estimate"])
@@ -325,7 +352,8 @@ class WhiteboxLabelSheet(unittest.TestCase):
         self.assertAlmostEqual(got["PART_WARN"]["precision"], 1.0)
         missing_p = ls.score_alert_items(
             [{"id": "c#CTRL#1", "rule": "CONTROL"}, {"id": "a#PART#0", "rule": "PART_WARN"}],
-            {"c#CTRL#1": "T", "a#PART#0": "T"})
+            {"c#CTRL#1": _verified("c#CTRL#1", "T"),
+             "a#PART#0": _verified("a#PART#0", "T")})
         self.assertIsNone(missing_p["CONTROL"]["estimated_missed_parts"])
         self.assertIsNone(missing_p["CONTROL"]["overall_recall_estimate"])
 
@@ -344,17 +372,75 @@ class WhiteboxLabelSheet(unittest.TestCase):
             self.assertEqual(a["items"][0]["report_verdict"], "BLOCKED")
             self.assertEqual(a["items"][0]["current_verdict"], "PASS_WITH_LIMITS")
             self.assertFalse(a["items"][0]["report_consistent"])
-            rec = {"label": "A", "annotator": "alice", "review_status": "reviewed",
+            rec = {"label": "A", "candidate_ref": "ref-x", "annotator": "alice",
+                   "reviewer": "bob", "review_status": "reviewed",
                    "reviewed_at": "2026-12-21T10:00:00+08:00",
                    "evidence": ["shots/a.png"], "basis": "合理附件"}
             items = [{"id": "x#CONTROL#0", "rule": "CONTROL", "sampling_probability": 0.5}]
             got = ls.score_alert_items(items, {"x#CONTROL#0": rec})
             self.assertEqual(got["CONTROL"]["A"], 1)
+            self.assertEqual(got["CONTROL"]["verified"], 1)
             payload = ls.annotation_payload(rec, "A")
             self.assertEqual(payload["annotator"], "alice")
+            self.assertEqual(payload["reviewer"], "bob")
             self.assertEqual(payload["evidence"], ["shots/a.png"])
             with self.assertRaises(ValueError):
                 ls.score_alert_items(items, {"x#CONTROL#0": {"label": "X"}})
+
+
+    def test_classify_annotation_double_review_contract(self):
+        base = {"label": "T", "candidate_ref": "ref-1", "annotator": "alice",
+                "reviewer": "bob", "review_status": "reviewed"}
+        self.assertEqual(ls.classify_annotation(base), "VERIFIED")
+        self.assertEqual(ls.classify_annotation(dict(base, review_status="pending")), "PENDING")
+        self.assertEqual(ls.classify_annotation(dict(base, review_status="needs_recheck")),
+                         "NEEDS_RECHECK")
+        self.assertEqual(ls.classify_annotation(dict(base, review_status=None)), "PENDING")
+        self.assertEqual(ls.classify_annotation(dict(base, reviewer="")), "UNVERIFIED")
+        self.assertEqual(ls.classify_annotation(dict(base, annotator="")), "UNVERIFIED")
+        self.assertEqual(ls.classify_annotation(dict(base, reviewer="Alice")), "UNVERIFIED")
+        self.assertEqual(ls.classify_annotation(dict(base, candidate_ref="")), "UNVERIFIED")
+        self.assertEqual(ls.classify_annotation({}), "PENDING")
+        self.assertEqual(ls.classify_annotation("T"), "UNVERIFIED")
+        self.assertEqual(ls.classify_annotation(None), "UNVERIFIED")
+
+    def test_pending_and_needs_recheck_never_enter_precision_or_ht(self):
+        items = [
+            {"id": "p#PART#1", "rule": "PART_WARN"},
+            {"id": "p#PART#2", "rule": "PART_WARN"},
+            {"id": "c#CTRL#1", "rule": "CONTROL", "sampling_probability": 0.25},
+            {"id": "c#CTRL#2", "rule": "CONTROL", "sampling_probability": 0.25},
+        ]
+        # pending T + verified A：T 不计入，精确率只由 verified A 决定
+        labels = {"p#PART#1": _verified("p#PART#1", "T", review_status="pending"),
+                  "p#PART#2": _verified("p#PART#2", "A"),
+                  "c#CTRL#1": _verified("c#CTRL#1", "T"),
+                  "c#CTRL#2": _verified("c#CTRL#2", "T", review_status="pending")}
+        got = ls.score_alert_items(items, labels)
+        self.assertEqual(got["PART_WARN"]["T"], 0)
+        self.assertEqual(got["PART_WARN"]["A"], 1)
+        self.assertEqual(got["PART_WARN"]["pending"], 1)
+        self.assertEqual(got["PART_WARN"]["precision"], 0.0)
+        self.assertEqual(got["CONTROL"]["T"], 1)
+        self.assertEqual(got["CONTROL"]["pending"], 1)
+        self.assertEqual(got["CONTROL"]["missed_parts"], 1)
+        self.assertIsNone(got["CONTROL"]["estimated_missed_parts"])
+        # needs_recheck / 缺 reviewer / 同人复核 / 缺 candidate_ref 均不进入 HT
+        for bad in (dict(review_status="needs_recheck"),
+                    dict(reviewer=""), dict(reviewer="alice"),
+                    dict(candidate_ref="")):
+            labels["c#CTRL#2"] = _verified("c#CTRL#2", "T", **bad)
+            bad_got = ls.score_alert_items(items, labels)
+            self.assertEqual(bad_got["CONTROL"]["T"], 1, bad)
+            self.assertIsNone(bad_got["CONTROL"]["estimated_missed_parts"], bad)
+        # 双人复核齐全后才发布 HT：两个 verified T × (1/0.25) = 8
+        labels["c#CTRL#2"] = _verified("c#CTRL#2", "T")
+        full = ls.score_alert_items(items, labels)
+        self.assertEqual(full["CONTROL"]["T"], 2)
+        self.assertAlmostEqual(full["CONTROL"]["estimated_missed_parts"], 8.0)
+        # 已复核 ? 仍阻止 HT（证据不足）
+        labels["c#CTRL#2"] = _verified("c#CTRL#2", "?")
+        self.assertIsNone(ls.score_alert_items(items, labels)["CONTROL"]["estimated_missed_parts"])
 
 
 def _write_rotated_pair(path):

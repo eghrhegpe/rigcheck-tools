@@ -50,6 +50,7 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         obj = self.root / "pair.obj"
         _write_rotated_pair(obj)
         asset = ls.extract_asset(obj, self_intersect=True)
+        self.asset = asset
         si = next(i for i in asset["items"] if i["rule"] == "SELF_INTERSECT")
         self.sheet_path = self.root / "sheet.json"
         self.sheet_path.write_text(json.dumps({
@@ -59,7 +60,7 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         self.shots_dir = self.root / "shots_out"
         self.assertEqual(shots.main([
             "--sheet", str(self.sheet_path), "--out-dir", str(self.shots_dir),
-            "--ids", si["id"]]), 0)
+            "--ids", si["id"], "--zoom"]), 0)
         self.manifest = self.shots_dir / "manifest.json"
         self.out = self.root / "annotations.json"
         self.server = wb.create_server(self.sheet_path, self.manifest, self.out, port=0)
@@ -86,17 +87,50 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         cand = state["candidates"][0]
         self.assertTrue(cand["candidate_ref"])
         self.assertEqual(len(cand["source_mesh_sha256"]), 64)
+        self.assertEqual(cand["identity_state"], "VERIFIED")
+        self.assertEqual(cand["classification"], "UNLABELED")
         self.assertIn("local_png", cand["views"])
         self.assertIn("local_a_png", cand["views"])
+        self.assertIn("zoom_a_png", cand["views"])
+        self.assertIn("zoom_b_png", cand["views"])
+        self.assertIn("复核状态筛选", html)
+        self.assertIn("A 放大", html)
         code, _ = _request(self.base + "/" + next(iter(cand["views"].values())))
         self.assertEqual(code, 200)
+        # 首次保存不传 review_status 默认 pending：保存成功但不进入正式计分
+        code, body = _request(self.base + "/api/annotate", {
+            "id": cand["id"], "label": "T", "annotator": "alice",
+            "basis": "疑似深穿"})
+        self.assertEqual(code, 200)
+        resp = json.loads(body)
+        self.assertEqual(resp["annotation"]["review_status"], "pending")
+        self.assertEqual(resp["classification"], "PENDING")
+        self.assertEqual(resp["counts"]["T"], 0)
+        self.assertEqual(resp["counts"]["pending"], 1)
+        scored = ls.score_alert_items(self.asset["items"],
+                                      {cand["id"]: resp["annotation"]})
+        self.assertEqual(scored["SELF_INTERSECT"]["T"], 0)
+        self.assertIsNone(scored["SELF_INTERSECT"]["precision"])
+        # needs_recheck 同样不计分
         code, body = _request(self.base + "/api/annotate", {
             "id": cand["id"], "label": "A", "annotator": "alice",
             "reviewer": "bob", "review_status": "needs_recheck",
             "basis": "合理附件结构"})
         self.assertEqual(code, 200)
         resp = json.loads(body)
+        self.assertEqual(resp["classification"], "NEEDS_RECHECK")
+        self.assertEqual(resp["counts"]["A"], 0)
+        self.assertEqual(resp["counts"]["needs_recheck"], 1)
+        # reviewed 必须有独立复核人
+        code, body = _request(self.base + "/api/annotate", {
+            "id": cand["id"], "label": "A", "annotator": "alice",
+            "reviewer": "bob", "review_status": "reviewed",
+            "basis": "复核通过"})
+        self.assertEqual(code, 200)
+        resp = json.loads(body)
+        self.assertEqual(resp["classification"], "VERIFIED")
         self.assertEqual(resp["counts"]["A"], 1)
+        self.assertEqual(resp["counts"]["verified"], 1)
         self.assertEqual(resp["counts"]["unlabeled"], 0)
         ann = resp["annotation"]
         self.assertEqual(ann["candidate_ref"], cand["candidate_ref"])
@@ -110,6 +144,13 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         code, body = _request(self.base + "/api/export")
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)[cand["id"]]["label"], "A")
+        scored = ls.score_alert_items(self.asset["items"], json.loads(body))
+        self.assertEqual(scored["SELF_INTERSECT"]["A"], 1)
+        self.assertEqual(scored["SELF_INTERSECT"]["precision"], 0.0)
+        code, body = _request(self.base + "/api/state")
+        state_after = json.loads(body)
+        self.assertEqual(state_after["candidates"][0]["classification"], "VERIFIED")
+        self.assertEqual(state_after["counts"]["verified"], 1)
         # 重开工作台能载入既有标注，且 label_sheet 能接受该记录
         state2, _ = wb.load_workbench(self.sheet_path, self.manifest, self.out)
         self.assertEqual(state2["annotations"][cand["id"]]["label"], "A")
@@ -126,15 +167,78 @@ class WhiteboxLabelWorkbench(unittest.TestCase):
         code, _ = _request(self.base + "/api/annotate", {"id": "nope", "label": "T"})
         self.assertEqual(code, 404)
         code, _ = _request(self.base + "/api/annotate", {
-            "id": cid, "label": "T", "review_status": "bogus"})
+            "id": cid, "label": "T", "annotator": "alice",
+            "review_status": "bogus"})
+        self.assertEqual(code, 400)
+        code, _ = _request(self.base + "/api/annotate", {
+            "id": cid, "label": "T"})
+        self.assertEqual(code, 400)
+        code, _ = _request(self.base + "/api/annotate", {
+            "id": cid, "label": "T", "annotator": "alice",
+            "review_status": "reviewed"})
+        self.assertEqual(code, 400)
+        code, _ = _request(self.base + "/api/annotate", {
+            "id": cid, "label": "T", "annotator": "alice",
+            "reviewer": "alice", "review_status": "reviewed"})
         self.assertEqual(code, 400)
         code, _ = _request(self.base + "/shots/../../etc/passwd")
         self.assertEqual(code, 404)
-        # 未绑定身份的候选拒绝保存
-        state["candidates"][0]["candidate_ref"] = None
-        code, resp = wb.apply_annotation(state, {"id": cid, "label": "T"}, {})
+        # 身份未通过的候选拒绝保存
+        state["candidates"][0]["identity_state"] = "UNVERIFIED"
+        code, resp = wb.apply_annotation(state, {
+            "id": cid, "label": "T", "annotator": "alice",
+            "reviewer": "bob", "review_status": "reviewed"}, {})
         self.assertEqual(code, 409)
         self.assertFalse(resp["ok"])
+
+    def test_manifest_sheet_identity_mismatch_marks_rejected_but_keeps_views(self):
+        raw_manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
+        raw_sheet = json.loads(self.sheet_path.read_text(encoding="utf-8"))
+        cid = raw_manifest["candidates"][0]["id"]
+
+        # 1) manifest 与 sheet 的 source_mesh_sha256 冲突
+        bad_manifest = json.loads(json.dumps(raw_manifest))
+        bad_manifest["candidates"][0]["source_mesh_sha256"] = "0" * 64
+        mp = self.shots_dir / "manifest_bad_sha.json"
+        mp.write_text(json.dumps(bad_manifest), encoding="utf-8")
+        state, images = wb.load_workbench(self.sheet_path, mp, self.root / "out1.json")
+        cand = state["candidates"][0]
+        self.assertEqual(cand["identity_state"], "IDENTITY_REJECTED")
+        self.assertIn("source_mesh_sha256_mismatch", cand["identity_reasons"])
+        self.assertIn("local_png", cand["views"])
+        self.assertTrue(images)
+        code, resp = wb.apply_annotation(state, {
+            "id": cid, "label": "T", "annotator": "alice",
+            "reviewer": "bob", "review_status": "reviewed"}, images)
+        self.assertEqual(code, 409)
+        self.assertIn("IDENTITY_REJECTED", resp["error"])
+        self.assertFalse((self.root / "out1.json").exists())
+
+        # 2) sheet 的 candidate_ref 与 manifest 冲突
+        bad_sheet = json.loads(json.dumps(raw_sheet))
+        for item in bad_sheet["assets"][0]["items"]:
+            if item["id"] == cid:
+                item["candidate_ref"] = "tampered-ref"
+        sp = self.root / "sheet_bad_ref.json"
+        sp.write_text(json.dumps(bad_sheet), encoding="utf-8")
+        state, _ = wb.load_workbench(sp, self.manifest, self.root / "out2.json")
+        cand = state["candidates"][0]
+        self.assertEqual(cand["identity_state"], "IDENTITY_REJECTED")
+        self.assertIn("candidate_ref_mismatch", cand["identity_reasons"])
+
+        # 3) manifest identity_verified=false → UNVERIFIED，仍可查看
+        unver = json.loads(json.dumps(raw_manifest))
+        unver["candidates"][0]["identity_verified"] = False
+        mp2 = self.shots_dir / "manifest_unverified.json"
+        mp2.write_text(json.dumps(unver), encoding="utf-8")
+        state, images = wb.load_workbench(self.sheet_path, mp2, self.root / "out3.json")
+        cand = state["candidates"][0]
+        self.assertEqual(cand["identity_state"], "UNVERIFIED")
+        self.assertIn("local_png", cand["views"])
+        code, _ = wb.apply_annotation(state, {
+            "id": cid, "label": "T", "annotator": "alice",
+            "reviewer": "bob", "review_status": "reviewed"}, images)
+        self.assertEqual(code, 409)
 
 
 if __name__ == "__main__":

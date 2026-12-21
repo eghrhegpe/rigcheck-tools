@@ -37,10 +37,12 @@
 
 - 候选保留 `report_verdict`（旧报告总判词）、`current_verdict`（当前基线，由
   `--current-reports` 对照，不覆盖历史）、`report_consistent` 与 `annotation`。
-- `--labels` 的 JSON 值为 `"T"|"A"|"?"`，或对象
-  `{label, candidate_ref, annotator, review_status, reviewed_at, evidence, basis}`。
-  计分只用截图模板携带同一候选引用的 T/A/?；旧标签保留在旧文件中，不自动迁移。
-- 各提醒规则精确率 `T / (T + A)`（未标与 ? 不计），按规则附 `stat_unit`。
+- `--labels` 的 JSON 值为对象（旧 `"T"|"A"|"?"` 字符串仍可读取但计为未核验）
+  `{label, candidate_ref, annotator, reviewer, review_status, reviewed_at, evidence, basis}`。
+  **只有 `review_status=reviewed` 且 annotator/reviewer 非空且互不相同的 `VERIFIED` 记录
+  进入正式统计**；pending / needs_recheck / 缺复核人 / 同人复核 / 缺 candidate_ref 均不计分。
+- 各提醒规则精确率 `T / (T + A)`（只统计 VERIFIED 的 T/A，`?` 保留为已复核但证据不足，不计入
+  精确率），按规则附 `stat_unit`；存在未决/未核验标签时不发布 CONTROL 的 HT 估计。
 - `--current-reports` 指向当前检测器重跑的报告目录，按相对 `file` 和源件指纹核对。
   指定后，WELD 候选只依赖已核对的当前焊接判据；旧判词仍保留。
 
@@ -127,6 +129,28 @@ def annotation_label(rec):
     if isinstance(rec, dict):
         return rec.get("label")
     raise ValueError("标注记录必须是 'T'|'A'|'?' 字符串或含 label 的对象")
+
+
+def classify_annotation(rec):
+    """标注生命周期分类：只有双人独立复核完成的记录才可进入正式计分。"""
+    if not isinstance(rec, dict):
+        return "UNVERIFIED"
+    status = rec.get("review_status")
+    if status == "needs_recheck":
+        return "NEEDS_RECHECK"
+    if status in (None, "", "pending"):
+        return "PENDING"
+    if status != "reviewed":
+        return "UNVERIFIED"
+    annotator = str(rec.get("annotator") or "").strip()
+    reviewer = str(rec.get("reviewer") or "").strip()
+    if not annotator or not reviewer:
+        return "UNVERIFIED"
+    if annotator.casefold() == reviewer.casefold():
+        return "UNVERIFIED"
+    if not rec.get("candidate_ref"):
+        return "UNVERIFIED"
+    return "VERIFIED"
 
 
 def annotation_payload(rec, label):
@@ -690,7 +714,7 @@ def _extract_snapshot(src_path, snapshot, report_path, control_seed, self_inters
 
 
 def score_alert_items(items, labels):
-    """按规则/统计单位分别计算精确率；CONTROL 只给分件单位的 HT 漏检估计，不发布整体召回。"""
+    """按规则/统计单位分别计算精确率；只把双人复核 VERIFIED 的 T/A/? 计入指标。"""
     labels = labels or {}
     by_rule = {}
     for it in items:
@@ -698,11 +722,22 @@ def score_alert_items(items, labels):
         lbl = annotation_label(rec_in)
         if lbl is not None and lbl not in VALID_LABELS:
             raise ValueError(f"未知标注 {lbl!r}（id={it['id']}）；只认 T / A / ?")
-        rec = by_rule.setdefault(it["rule"], {"T": 0, "A": 0, "?": 0, "unlabeled": 0})
+        rec = by_rule.setdefault(it["rule"], {
+            "T": 0, "A": 0, "?": 0, "unlabeled": 0,
+            "verified": 0, "pending": 0, "needs_recheck": 0, "unverified": 0})
         if lbl is None:
             rec["unlabeled"] += 1
-        else:
+            continue
+        state = classify_annotation(rec_in)
+        if state == "VERIFIED":
             rec[lbl] += 1
+            rec["verified"] += 1
+        elif state == "PENDING":
+            rec["pending"] += 1
+        elif state == "NEEDS_RECHECK":
+            rec["needs_recheck"] += 1
+        else:
+            rec["unverified"] += 1
     out = {}
     for rule, rec in sorted(by_rule.items()):
         unit = STAT_UNITS.get(rule, "unknown")
@@ -714,19 +749,22 @@ def score_alert_items(items, labels):
         out[rule] = dict(rec, stat_unit=unit,
                          precision=(rec["T"] / decided) if decided else None)
 
-    # HT 估计：CONTROL 每个 T 样本代表 1/p 个未提醒分件；统计单位为「分件」。
+    # HT 估计：CONTROL 每个 VERIFIED T 样本代表 1/p 个未提醒分件；统计单位为「分件」。
     # 不把不同单位（分件/面对/相交面事件/分件对）相加成整体召回率。
     if "CONTROL" in out:
         est = 0.0
         control = out["CONTROL"]
-        can_est = not (control["?"] or control["unlabeled"])
+        can_est = not (control["?"] or control["unlabeled"] or control["pending"]
+                       or control["needs_recheck"] or control["unverified"])
         for it in items:
             if it.get("rule") != "CONTROL":
                 continue
+            rec_in = labels.get(it["id"])
             p = it.get("sampling_probability")
             if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 < p <= 1:
                 can_est = False
-            elif annotation_label(labels.get(it["id"])) == "T":
+            elif (classify_annotation(rec_in) == "VERIFIED"
+                  and annotation_label(rec_in) == "T"):
                 est += 1.0 / float(p)
         val = round(est, 3) if can_est else None
         out["CONTROL"]["estimated_missed_parts"] = val
@@ -828,6 +866,7 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
             rec.setdefault("source_mesh_sha256", it.get("source_mesh_sha256"))
             rec.setdefault("evidence_grade", it.get("evidence_grade"))
             it["label"] = lbl
+            it["annotation_state"] = classify_annotation(rec)
             it["annotation"] = annotation_payload(rec, lbl)
             accepted_labels[it["id"]] = rec
     return {"experiment": EXPERIMENT, "version": 4, "assets": assets,
@@ -865,7 +904,8 @@ def to_markdown(doc):
                  c.get("control_parts", 0), c.get("si_report_disagreements", 0),
                  c.get("report_compared_assets", 0), c.get("report_mismatch_assets", 0)),
              "- 标注口径：`T` = 确认目标缺陷；`A` = 合理结构（规则误报）；`?` = 证据不足。"
-             "请使用新截图模板填写标注，保留 `candidate_ref`；旧字符串仍可读取，但不直接计分。"
+             "**只有 review_status=reviewed 且标注人/复核人均存在且互不相同的 VERIFIED 记录才进入精确率与 HT 漏检估计**；"
+             "pending、needs_recheck、缺复核人/同人复核、无 candidate_ref 的记录均不计分。"
              "所有候选保留 `report_verdict`（旧报告）/`current_verdict`（当前基线）/`report_consistent`（不覆盖旧记录）。",
              "- CONTROL：固定种子 `%s`，按「面数档位 × 拓扑类型」分层 Bernoulli 随机抽查（空抽补抽并修正概率）；"
              "每层总体/抽中/抽样概率见 JSON `control_strata`。`estimated_missed_parts` 为 HT 估计（单位=分件），"
@@ -882,9 +922,9 @@ def to_markdown(doc):
         lines += ["- 版本未核验的旧标注：%d 条未计分。请用新截图模板复审。"
                   % c["unverified_labels"], ""]
     if doc.get("label_summary"):
-        lines += ["## 标注计分（按规则/统计单位分开）", "",
-                  "| 规则 | 统计单位 | T | A | ? | 未标 | 精确率/分件漏检估计 |",
-                  "|---|---|---|---|---|---|---|"]
+        lines += ["## 标注计分（仅双人复核 VERIFIED；按规则/统计单位分开）", "",
+                  "| 规则 | 统计单位 | T | A | ? | pending | 待复核 | 未核验 | 未标 | 精确率/分件漏检估计 |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
         for rule, rec in doc["label_summary"].items():
             if rule == "CONTROL":
                 est = rec.get("estimated_missed_parts")
@@ -892,15 +932,16 @@ def to_markdown(doc):
                 if est is not None:
                     extra += "；HT 估计漏检（单位=分件）%s" % est
                 else:
-                    extra += "；HT 暂不发布（标注未决或入样率不可用）"
+                    extra += "；HT 暂不发布（存在未决/未核验标签或入样率不可用）"
                 prec = extra
             elif rec["precision"] is None:
                 prec = "-"
             else:
                 prec = "%.1f%%" % (rec["precision"] * 100)
-            lines.append("| %s | %s | %d | %d | %d | %d | %s |" % (
+            lines.append("| %s | %s | %d | %d | %d | %d | %d | %d | %d | %s |" % (
                 rule, rec.get("stat_unit", "-"), rec["T"], rec["A"], rec["?"],
-                rec["unlabeled"], prec))
+                rec.get("pending", 0), rec.get("needs_recheck", 0),
+                rec.get("unverified", 0), rec["unlabeled"], prec))
         lines += ["", "- 整体召回率：暂不发布（跨规则统计单位未统一；仅 CONTROL 分件加权漏检估计）。", ""]
     for a in doc["assets"]:
         lines.append("## %s" % a["key"])
@@ -971,8 +1012,12 @@ def to_markdown(doc):
                 reading = "%s；%s 面/%s 顶点；%s" % (
                     it["reason"], it.get("faces"), it.get("verts"), it.get("topo"))
                 pos = "@(%s)" % ",".join(str(x) for x in (it.get("center") or [])) if it.get("center") else "-"
+            lbl = it.get("label") or "T/A/?"
+            state = it.get("annotation_state")
+            if it.get("label") and state and state != "VERIFIED":
+                lbl = "%s [%s]" % (lbl, state)
             lines.append("| %s | `%s` | %s | %s | %s | %s | %s |" % (
-                it.get("label") or "T/A/?", it["id"], rule,
+                lbl, it["id"], rule,
                 it.get("evidence_grade", "-"), who, reading, pos))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -985,7 +1030,7 @@ def main(argv=None):
     ap.add_argument("--reports", default=DEFAULT_REPORTS)
     ap.add_argument("--asset-root", default=DEFAULT_ASSET_ROOT)
     ap.add_argument("--labels", default=None,
-                    help="JSON: {candidate_id: 'T'|'A'|'?' 或 {label, annotator, review_status, reviewed_at, evidence, basis}}")
+                    help="JSON: {candidate_id: {label, candidate_ref, annotator, reviewer, review_status, ...}}；仅双人复核 VERIFIED 计分")
     ap.add_argument("--current-reports", default=None,
                     help="当前版本 g1gate 报告目录（与 --reports 旧报告对照，不覆盖历史）")
     ap.add_argument("--limit", type=int, default=0)

@@ -446,7 +446,18 @@ def _render(coords, tri, tri_parts, a_idx, b_idx, anchor, radius,
     return str(out_path)
 
 
-def render_candidate(ctx, asset, item, out_dir, source_sha):
+def _zoom_frame(coords, tri, indices):
+    """目标三角形质心与放大半径；只用于可选放大图，不改 A/B 共同尺度。"""
+    if not indices:
+        return None
+    pts = coords[tri[list(indices)]].reshape(-1, 3)
+    center = pts.mean(axis=0)
+    span = float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0)))
+    radius = min(0.15, max(0.004, span * 1.8))
+    return center, radius
+
+
+def render_candidate(ctx, asset, item, out_dir, source_sha, zoom=False):
     topo, pa, coords, tri, tri_parts = ctx
     identity = _verify_identity(item, coords, tri, source_sha)
     sel = _select_highlight(item, coords, tri, tri_parts)
@@ -488,6 +499,8 @@ def render_candidate(ctx, asset, item, out_dir, source_sha):
         la, lb, b_first, faint_idx=faint_idx, view_label="CONTEXT A+B")
     local_a_png = None
     local_b_png = None
+    zoom_a_png = None
+    zoom_b_png = None
     if a_idx and b_idx:
         local_a_png = _render(
             coords, tri, tri_parts, a_idx, b_idx, anchor, local_r,
@@ -499,9 +512,28 @@ def render_candidate(ctx, asset, item, out_dir, source_sha):
             title + "  [local B]", lines, shots_dir / (base + "_local_b.png"),
             la, lb, b_first, faint_idx=faint_idx, show_a=False, show_b=True,
             view_label="LOCAL B only")
+    if zoom:
+        fa = _zoom_frame(coords, tri, a_idx)
+        if fa is not None:
+            ca, ra = fa
+            zoom_a_png = _render(
+                coords, tri, tri_parts, a_idx, b_idx, ca, ra,
+                title + "  [zoom A]", lines, shots_dir / (base + "_zoom_a.png"),
+                la, lb, b_first, faint_idx=faint_idx, show_a=True, show_b=False,
+                view_label="TARGET ZOOM A (auto scale %.4f m)" % ra)
+        fb = _zoom_frame(coords, tri, b_idx)
+        if fb is not None:
+            cb, rb = fb
+            zoom_b_png = _render(
+                coords, tri, tri_parts, a_idx, b_idx, cb, rb,
+                title + "  [zoom B]", lines, shots_dir / (base + "_zoom_b.png"),
+                la, lb, b_first, faint_idx=faint_idx, show_a=False, show_b=True,
+                view_label="TARGET ZOOM B (auto scale %.4f m)" % rb)
     views = ["local", "context"]
     if local_a_png:
         views += ["local_a", "local_b"]
+    if zoom_a_png:
+        views += ["zoom_a", "zoom_b"]
     return {
         "id": cid,
         "candidate_ref": item.get("candidate_ref"),
@@ -534,6 +566,8 @@ def render_candidate(ctx, asset, item, out_dir, source_sha):
         "local_png": "shots/%s_local.png" % base,
         "local_a_png": ("shots/%s_local_a.png" % base) if local_a_png else None,
         "local_b_png": ("shots/%s_local_b.png" % base) if local_b_png else None,
+        "zoom_a_png": ("shots/%s_zoom_a.png" % base) if zoom_a_png else None,
+        "zoom_b_png": ("shots/%s_zoom_b.png" % base) if zoom_b_png else None,
         "context_png": "shots/%s_context.png" % base,
         "description": desc,
     }
@@ -558,12 +592,13 @@ def select_items(sheet, ids=None, rules=None, limit=0):
 def build_index(manifest, out_dir, sheet_path):
     lines = ["# 白模候选局部几何截图索引", "",
              "- 标注表：`%s`" % sheet_path,
-             "- 候选截图 %d 条；每条含 local (A+B) / local_a / local_b / context（无双方分组时省略 A/B 单显）。" % len(manifest["candidates"]),
+             "- 候选截图 %d 条；每条含 local (A+B) / local_a / local_b / context（无双方分组时省略 A/B 单显）；"
+             "加 `--zoom` 时另出目标三角形自动放大图 zoom_a / zoom_b（不改 A/B 共同尺度）。" % len(manifest["candidates"]),
              "- 证据等级：EXACT=精确面号；APPROX=位置近邻三角（非精确接触面）；PART_ONLY=仅分件/局部邻域；UNLOCATED=未映射。",
              "- 颜色：红 = A（face_a / part_a / source）；青 = B（face_b / part_b / target）；淡琥珀 = 分件完整轮廓；琥珀圈 = 锚点。",
              "- 高亮面叠画在最上层，用于确认「检测器指向哪个几何」，不代表真值判词。", "",
-             "| 候选 | 规则 | 证据等级 | 读数 | A+B | A 单显 | B 单显 | 上下文 |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| 候选 | 规则 | 证据等级 | 读数 | A+B | A 单显 | B 单显 | A 放大 | B 放大 | 上下文 |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for c in manifest["candidates"]:
         if c["rule"] == "SELF_INTERSECT":
             reading = "面 %s×%s；pen %s；out %s" % (
@@ -579,9 +614,11 @@ def build_index(manifest, out_dir, sheet_path):
             reading = "分件 #%s" % (c.get("part") if c.get("part") is not None else "-")
         a_cell = ("[A](%s)" % c["local_a_png"]) if c.get("local_a_png") else "-"
         b_cell = ("[B](%s)" % c["local_b_png"]) if c.get("local_b_png") else "-"
-        lines.append("| `%s` | %s | %s | %s | [A+B](%s) | %s | %s | [context](%s) |" % (
+        za_cell = ("[A 放大](%s)" % c["zoom_a_png"]) if c.get("zoom_a_png") else "-"
+        zb_cell = ("[B 放大](%s)" % c["zoom_b_png"]) if c.get("zoom_b_png") else "-"
+        lines.append("| `%s` | %s | %s | %s | [A+B](%s) | %s | %s | %s | %s | [context](%s) |" % (
             c["id"], c["rule"], c.get("evidence_grade", "UNLOCATED"), reading,
-            c["local_png"], a_cell, b_cell, c["context_png"]))
+            c["local_png"], a_cell, b_cell, za_cell, zb_cell, c["context_png"]))
     lines += ["", "## 逐候选", ""]
     for c in manifest["candidates"]:
         lines += ["### `%s`" % c["id"], "",
@@ -600,6 +637,10 @@ def build_index(manifest, out_dir, sheet_path):
         if c.get("local_a_png"):
             lines += ["![A only](%s)" % c["local_a_png"], "",
                       "![B only](%s)" % c["local_b_png"], ""]
+        if c.get("zoom_a_png"):
+            lines += ["![A zoom](%s)" % c["zoom_a_png"], ""]
+        if c.get("zoom_b_png"):
+            lines += ["![B zoom](%s)" % c["zoom_b_png"], ""]
     p = Path(out_dir) / "index.md"
     p.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     return str(p)
@@ -611,6 +652,10 @@ def build_label_template(manifest):
         evidence = [c["local_png"], c["context_png"]]
         if c.get("local_a_png"):
             evidence += [c["local_a_png"], c["local_b_png"]]
+        if c.get("zoom_a_png"):
+            evidence.append(c["zoom_a_png"])
+        if c.get("zoom_b_png"):
+            evidence.append(c["zoom_b_png"])
         out[c["id"]] = {
             "label": None,
             "candidate_ref": c.get("candidate_ref"),
@@ -653,6 +698,8 @@ def main(argv=None):
     ap.add_argument("--ids", default=None, help="逗号分隔候选 ID；默认按筛选与 --limit")
     ap.add_argument("--rules", default=None, help="逗号分隔规则名，例如 SELF_INTERSECT,WELD_STUCK")
     ap.add_argument("--limit", type=int, default=0, help="最多渲染条数（0=全部）")
+    ap.add_argument("--zoom", action="store_true",
+                    help="额外生成目标三角形自动放大图（不改现有 A/B 共同坐标尺度）")
     ap.add_argument("--write-template", default=None,
                     help="标注模板输出路径（默认 <out-dir>/labels_template.json）")
     a = ap.parse_args(argv)
@@ -692,7 +739,7 @@ def main(argv=None):
                     for k in ("face_a", "face_b")):
                 raise ValueError("candidate_face_out_of_bounds")
             rec = render_candidate(ctx, asset, item, out_dir,
-                                   proof["source_sha256"])
+                                   proof["source_sha256"], zoom=a.zoom)
             rec["face_order"] = proof
             manifest["candidates"].append(rec)
             print("[%d/%d] %s → %s [%s]" % (

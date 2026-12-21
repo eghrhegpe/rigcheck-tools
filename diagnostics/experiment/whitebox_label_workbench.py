@@ -32,10 +32,12 @@ if _ROOT not in _boot_sys.path:
     _boot_sys.path.insert(0, _ROOT)
 
 from proc_io import ensure_utf8_stdio, read_json, write_json  # noqa: E402
+from diagnostics.experiment.whitebox_label_sheet import classify_annotation  # noqa: E402
 
 VALID_LABELS = ("T", "A", "?")
 REVIEW_STATUSES = ("pending", "reviewed", "needs_recheck")
-IMAGE_KEYS = ("local_png", "local_a_png", "local_b_png", "context_png")
+IMAGE_KEYS = ("local_png", "local_a_png", "local_b_png", "context_png",
+              "zoom_a_png", "zoom_b_png")
 
 
 def _now():
@@ -58,8 +60,28 @@ def load_workbench(sheet_path, manifest_path, out_path):
     for c in manifest.get("candidates") or []:
         cid = c.get("id")
         src = items.get(cid) or {}
-        sha = c.get("source_mesh_sha256") or src.get("source_mesh_sha256") or asset_sha.get(cid)
-        cref = c.get("candidate_ref") or src.get("candidate_ref")
+        manifest_sha = (c.get("source_mesh_sha256")
+                        or (c.get("face_order") or {}).get("source_sha256"))
+        sheet_sha = src.get("source_mesh_sha256") or asset_sha.get(cid)
+        manifest_ref = c.get("candidate_ref")
+        sheet_ref = src.get("candidate_ref")
+        reasons = []
+        if manifest_ref and sheet_ref and manifest_ref != sheet_ref:
+            reasons.append("candidate_ref_mismatch")
+        if manifest_sha and sheet_sha and manifest_sha != sheet_sha:
+            reasons.append("source_mesh_sha256_mismatch")
+        order_sha = (c.get("face_order") or {}).get("source_sha256")
+        if order_sha and manifest_sha and order_sha != manifest_sha:
+            reasons.append("face_order_source_mismatch")
+        sha = manifest_sha or sheet_sha
+        cref = manifest_ref or sheet_ref
+        if reasons:
+            identity_state = "IDENTITY_REJECTED"
+        elif (not c.get("identity_verified") or not manifest_ref or not sheet_ref
+              or not manifest_sha or not sheet_sha):
+            identity_state = "UNVERIFIED"
+        else:
+            identity_state = "VERIFIED"
         views = {}
         for key in IMAGE_KEYS:
             rel = c.get(key)
@@ -88,6 +110,7 @@ def load_workbench(sheet_path, manifest_path, out_path):
             "gap_mm": c.get("gap_mm"), "fraction": c.get("fraction"),
             "description": c.get("description") or [],
             "views": views, "identity_verified": bool(c.get("identity_verified")),
+            "identity_state": identity_state, "identity_reasons": reasons,
         })
     annotations = read_json(out_path, default={}) if Path(out_path).is_file() else {}
     return {
@@ -99,12 +122,34 @@ def load_workbench(sheet_path, manifest_path, out_path):
 
 def _summary(state):
     ann = state["annotations"]
-    counts = {"total": len(state["candidates"]), "T": 0, "A": 0, "?": 0, "unlabeled": 0}
+    counts = {"total": len(state["candidates"]),
+              "verified": 0, "pending": 0, "needs_recheck": 0, "unverified": 0,
+              "unlabeled": 0, "T": 0, "A": 0, "?": 0}
     for c in state["candidates"]:
-        rec = ann.get(c["id"]) or {}
-        lbl = rec.get("label")
-        counts[lbl if lbl in VALID_LABELS else "unlabeled"] += 1
+        rec = ann.get(c["id"])
+        if rec is None:
+            counts["unlabeled"] += 1
+            continue
+        state_name = classify_annotation(rec)
+        key = {"VERIFIED": "verified", "PENDING": "pending",
+               "NEEDS_RECHECK": "needs_recheck"}.get(state_name, "unverified")
+        counts[key] += 1
+        if state_name == "VERIFIED":
+            lbl = rec.get("label")
+            if lbl in VALID_LABELS:
+                counts[lbl] += 1
     return counts
+
+
+def state_payload(state):
+    """GET /api/state：给每条候选带上当前标注与生命周期分类，便于筛选/进度统计。"""
+    ann = state["annotations"]
+    candidates = []
+    for c in state["candidates"]:
+        rec = ann.get(c["id"])
+        cls = "UNLABELED" if rec is None else classify_annotation(rec)
+        candidates.append(dict(c, classification=cls, annotation=rec))
+    return dict(state, candidates=candidates, counts=_summary(state))
 
 
 def apply_annotation(state, payload, images):
@@ -118,11 +163,21 @@ def apply_annotation(state, payload, images):
     label = payload.get("label")
     if label not in VALID_LABELS:
         return 400, {"ok": False, "error": "label must be T, A or ?"}
-    if not cand.get("candidate_ref") or not cand.get("source_mesh_sha256"):
-        return 409, {"ok": False, "error": "candidate lacks identity binding; regenerate sheet"}
-    status = payload.get("review_status") or "reviewed"
+    if cand.get("identity_state") != "VERIFIED":
+        return 409, {"ok": False, "error": "candidate identity not verified: %s %s" % (
+            cand.get("identity_state"), ",".join(cand.get("identity_reasons") or []))}
+    status = payload.get("review_status") or "pending"
     if status not in REVIEW_STATUSES:
         return 400, {"ok": False, "error": "invalid review_status"}
+    annotator = str(payload.get("annotator") or "").strip()
+    reviewer = str(payload.get("reviewer") or "").strip()
+    if not annotator:
+        return 400, {"ok": False, "error": "annotator required"}
+    if status == "reviewed":
+        if not reviewer:
+            return 400, {"ok": False, "error": "reviewed requires independent reviewer"}
+        if annotator.casefold() == reviewer.casefold():
+            return 400, {"ok": False, "error": "reviewer must differ from annotator"}
     evidence = payload.get("evidence")
     if evidence is None:
         evidence = list(cand["views"].values())
@@ -134,8 +189,8 @@ def apply_annotation(state, payload, images):
         "candidate_id": cid,
         "source_mesh_sha256": cand["source_mesh_sha256"],
         "evidence_grade": cand.get("evidence_grade"),
-        "annotator": str(payload.get("annotator") or ""),
-        "reviewer": str(payload.get("reviewer") or ""),
+        "annotator": annotator,
+        "reviewer": reviewer,
         "review_status": status,
         "reviewed_at": _now(),
         "evidence": evidence,
@@ -143,7 +198,8 @@ def apply_annotation(state, payload, images):
     }
     state["annotations"][cid] = rec
     write_json(state["out"], state["annotations"], indent=1)
-    return 200, {"ok": True, "annotation": rec, "counts": _summary(state)}
+    return 200, {"ok": True, "annotation": rec, "classification": classify_annotation(rec),
+                 "counts": _summary(state)}
 
 
 PAGE = r"""<!doctype html>
@@ -162,7 +218,10 @@ main{display:grid;grid-template-columns:310px minmax(0,1fr) 320px;gap:12px;paddi
 .cand{padding:8px;border:1px solid #e4e8ee;border-radius:6px;margin-bottom:6px;cursor:pointer;font-size:12px}
 .cand.sel{border-color:#1f6feb;background:#f0f6ff}.cand .rid{font-weight:600;word-break:break-all}
 .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:#eef2f6;margin-right:4px}
-.tag.T{background:#e6f6ea;color:#18794e}.tag.A{background:#fff0e6;color:#b54708}.tag\?.{background:#eef2f6;color:#475467}
+.tag.T{background:#e6f6ea;color:#18794e}.tag.A{background:#fff0e6;color:#b54708}.tag.q{background:#eef2f6;color:#475467}
+.tag.VERIFIED{background:#e6f6ea;color:#18794e}.tag.PENDING{background:#fff7d6;color:#8a6100}.tag.NEEDS_RECHECK{background:#fee4e2;color:#b42318}.tag.UNVERIFIED,.tag.UNLABELED{background:#eef2f6;color:#475467}.tag.IDENTITY_REJECTED{background:#fee4e2;color:#b42318}
+.filters .grp{font-size:11px;color:#667085;width:100%;margin-top:4px}.filters button{font-size:11px;padding:3px 6px}
+.save:disabled{background:#98a2b3;cursor:not-allowed}
 .center{display:flex;flex-direction:column;gap:8px;padding:10px}.reading{font-size:12px;line-height:1.55;color:#344054;background:#f8fafc;border:1px solid #e4e8ee;border-radius:6px;padding:8px;white-space:pre-wrap}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}.shotbox{flex:1;min-height:240px;display:flex;align-items:center;justify-content:center;background:#eef1f4;border-radius:6px;overflow:hidden}
 .shotbox img{max-width:100%;max-height:100%;object-fit:contain}
@@ -187,42 +246,48 @@ textarea{min-height:72px;resize:vertical}.row{display:flex;gap:8px}.row>div{flex
     <div class="labels" id="labels"><button data-l="T">T 真缺陷</button><button data-l="A">A 合理结构</button><button data-l="?">? 证据不足</button></div>
     <label>标注依据</label><textarea id="basis" placeholder="为什么判 T / A / ?"></textarea>
     <div class="row"><div><label>标注人</label><input id="annotator"></div><div><label>复核人</label><input id="reviewer"></div></div>
-    <label>复核状态</label><select id="status"><option value="pending">pending（未复核）</option><option value="reviewed">reviewed（已复核）</option><option value="needs_recheck">needs_recheck（待复核）</option></select>
+    <label>复核状态（仅 reviewed 且有独立复核人时进入正式统计）</label><select id="status"><option value="pending">pending（未复核）</option><option value="reviewed">reviewed（已复核）</option><option value="needs_recheck">needs_recheck（待复核）</option></select>
     <button class="save" id="save">保存标注</button><a class="export" href="/api/export" download="whitebox_annotations.json">导出标注 JSON（兼容 --labels）</a>
     <div class="msg" id="msg"></div>
   </aside>
 </main>
 <script>
-const S={state:null,sel:null,rule:"ALL",status:"ALL",view:"local_png",label:null};
+const S={state:null,sel:null,rule:"ALL",cls:"ALL",view:"local_png",label:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function load(){const r=await fetch("/api/state");S.state=await r.json();render();}
-function cands(){const a=S.state?.candidates||[];return a.filter(c=>{if(S.rule!=="ALL"&&c.rule!==S.rule)return false;const rec=S.state.annotations[c.id];const st=rec?.label||"unlabeled";return S.status==="ALL"||st===S.status;});}
+function cands(){const a=S.state?.candidates||[];return a.filter(c=>{if(S.rule!=="ALL"&&c.rule!==S.rule)return false;const cls=c.classification||"UNLABELED";return S.cls==="ALL"||cls===S.cls;});}
 function render(){
  const st=S.state;if(!st)return;
  $("headmeta").textContent=`${st.sheet} · 三角化 ${st.triangulation_rev||"-"} · 输出 ${st.out}`;
- const c=st.annotations||{};const cnt={T:0,A:0,"?":0,unlabeled:0};st.candidates.forEach(x=>{const l=c[x.id]?.label;if(["T","A","?"].includes(l))cnt[l]++;else cnt.unlabeled++;});
- $("counts").innerHTML=`<span class="pill">总 ${st.candidates.length}</span><span class="pill">T ${cnt.T}</span><span class="pill">A ${cnt.A}</span><span class="pill">? ${cnt["?"]}</span><span class="pill">未标 ${cnt.unlabeled}</span>`;
+ const cnt=st.counts||{};
+ $("counts").innerHTML=`<span class="pill">总 ${cnt.total??st.candidates.length}</span><span class="pill">已复核 ${cnt.verified??0}</span><span class="pill">pending ${cnt.pending??0}</span><span class="pill">待复核 ${cnt.needs_recheck??0}</span><span class="pill">未核验 ${cnt.unverified??0}</span><span class="pill">未标 ${cnt.unlabeled??0}</span><br><span class="pill">已复核 T ${cnt.T??0}</span><span class="pill">A ${cnt.A??0}</span><span class="pill">? ${cnt["?"]??0}</span>`;
  const rules=["ALL",...Array.from(new Set(st.candidates.map(x=>x.rule)))];
- $("filters").innerHTML=rules.map(r=>`<button class="${S.rule===r?"on":""}" data-r="${esc(r)}">${r==="ALL"?"全部":esc(r)}</button>`).join("");
- document.querySelectorAll("#filters button").forEach(b=>b.onclick=()=>{S.rule=b.dataset.r;render();});
- $("list").innerHTML=cands().map(x=>{const rec=c[x.id]||{};const l=rec.label||"";return `<div class="cand ${S.sel===x.id?"sel":""}" data-id="${esc(x.id)}"><div class="rid">${esc(x.id.split("#").slice(-2).join("#"))}</div><div>${esc(x.rule)} <span class="tag">${esc(x.evidence_grade||"UNLOCATED")}</span>${l?`<span class="tag ${esc(l)}">${esc(l)}</span>`:'<span class="tag">未标</span>'}</div></div>`}).join("")||'<div class="meta">没有匹配候选</div>';
+ const classDefs=[["ALL","全部状态"],["UNLABELED","未标"],["PENDING","pending"],["NEEDS_RECHECK","待复核"],["VERIFIED","已复核"],["UNVERIFIED","未核验"]];
+ $("filters").innerHTML=`<div class="grp">规则筛选</div>`+rules.map(r=>`<button class="${S.rule===r?"on":""}" data-r="${esc(r)}">${r==="ALL"?"全部":esc(r)}</button>`).join("")+`<div class="grp">复核状态筛选</div>`+classDefs.map(([k,t])=>`<button class="${S.cls===k?"on":""}" data-c="${k}">${t}</button>`).join("");
+ document.querySelectorAll("#filters button[data-r]").forEach(b=>b.onclick=()=>{S.rule=b.dataset.r;render();});
+ document.querySelectorAll("#filters button[data-c]").forEach(b=>b.onclick=()=>{S.cls=b.dataset.c;render();});
+ $("list").innerHTML=cands().map(x=>{const rec=st.annotations[x.id]||{};const l=rec.label||"";const cls=x.classification||"UNLABELED";const lt=l==="?"?"q":l;const itag=x.identity_state==="VERIFIED"?"":`<span class="tag ${esc(x.identity_state)}">${esc(x.identity_state)}</span>`;return `<div class="cand ${S.sel===x.id?"sel":""}" data-id="${esc(x.id)}"><div class="rid">${esc(x.id.split("#").slice(-2).join("#"))}</div><div>${esc(x.rule)} <span class="tag">${esc(x.evidence_grade||"UNLOCATED")}</span>${l?`<span class="tag ${esc(lt)}">${esc(l)}</span>`:'<span class="tag">未标</span>'}<span class="tag ${esc(cls)}">${esc(cls)}</span>${itag}</div></div>`}).join("")||'<div class="meta">没有匹配候选</div>';
  document.querySelectorAll("#list .cand").forEach(d=>d.onclick=()=>{S.sel=d.dataset.id;render();});
  const cur=st.candidates.find(x=>x.id===S.sel);
  if(cur){
-  const views=cur.views||{};const tabs=[["local_png","A+B"],["local_a_png","A 单显"],["local_b_png","B 单显"],["context_png","上下文"]].filter(([k])=>views[k]);
+  const views=cur.views||{};const tabs=[["local_png","A+B"],["local_a_png","A 单显"],["local_b_png","B 单显"],["zoom_a_png","A 放大"],["zoom_b_png","B 放大"],["context_png","上下文"]].filter(([k])=>views[k]);
   if(!views[S.view])S.view=tabs[0]?.[0];
   $("tabs").innerHTML=tabs.map(([k,t])=>`<button class="${S.view===k?"on":""}" data-v="${k}">${t}</button>`).join("");
   document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render();});
   if(views[S.view])$("shot").src=views[S.view];
-  $("reading").textContent=`候选：${cur.id}\n规则：${cur.rule}  证据等级：${cur.evidence_grade||"-"}  ${cur.evidence_grade_detail||""}\n资产 SHA256：${cur.source_mesh_sha256||"-"}\ncandidate_ref：${cur.candidate_ref||"-"}\n读数：${(cur.description||[]).join("；")}`;
-  const rec=c[cur.id]||{};S.label=rec.label||null;
+  const reasons=(cur.identity_reasons||[]).join(",");
+  $("reading").textContent=`候选：${cur.id}\n规则：${cur.rule}  证据等级：${cur.evidence_grade||"-"}  ${cur.evidence_grade_detail||""}\n身份：${cur.identity_state}${reasons?"（"+reasons+"）":""}  标注状态：${cur.classification}\n资产 SHA256：${cur.source_mesh_sha256||"-"}\ncandidate_ref：${cur.candidate_ref||"-"}\n读数：${(cur.description||[]).join("；")}`;
+  const rec=st.annotations[cur.id]||{};S.label=rec.label||null;
   document.querySelectorAll("#labels button").forEach(b=>b.classList.toggle("on",b.dataset.l===S.label));
   if(document.activeElement?.id!=="basis")$("basis").value=rec.basis||"";
   if(document.activeElement?.id!=="annotator")$("annotator").value=rec.annotator||$("annotator").value;
   if(document.activeElement?.id!=="reviewer")$("reviewer").value=rec.reviewer||$("reviewer").value;
-  $("status").value=rec.review_status||"reviewed";
- }else{$("tabs").innerHTML="";$("shot").removeAttribute("src");$("reading").textContent="请选择左侧候选";}
+  $("status").value=rec.review_status||"pending";
+  const ok=cur.identity_state==="VERIFIED";
+  $("save").disabled=!ok;
+  $("save").textContent=ok?"保存标注":"身份未通过：仅可查看，不可提交标注";
+ }else{$("tabs").innerHTML="";$("shot").removeAttribute("src");$("reading").textContent="请选择左侧候选";$("save").disabled=false;$("save").textContent="保存标注";}
 }
 document.querySelectorAll("#labels button").forEach(b=>b.onclick=()=>{S.label=b.dataset.l;render();});
 $("save").onclick=async()=>{
@@ -230,7 +295,7 @@ $("save").onclick=async()=>{
  if(!S.label){msg.className="msg err";msg.textContent="请先选择 T / A / ?";return;}
  const body={id:S.sel,label:S.label,basis:$("basis").value,annotator:$("annotator").value,reviewer:$("reviewer").value,review_status:$("status").value};
  const r=await fetch("/api/annotate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
- const j=await r.json();if(j.ok){S.state.annotations[S.sel]=j.annotation;msg.className="msg";msg.textContent="已保存；已写入输出 JSON";render();}else{msg.className="msg err";msg.textContent=j.error||"保存失败";}
+ const j=await r.json();if(j.ok){msg.className="msg";msg.textContent=`已保存（${j.classification}）；${j.classification==="VERIFIED"?"进入正式统计":"尚未进入正式统计"}`;await load();}else{msg.className="msg err";msg.textContent=j.error||"保存失败";}
 };
 load();
 </script></body></html>"""
@@ -255,7 +320,7 @@ def make_handler(state, images, lock):
                 return self._send(200, PAGE, "text/html; charset=utf-8")
             if path == "/api/state":
                 with lock:
-                    body = json.dumps({**state, "counts": _summary(state)}, ensure_ascii=False)
+                    body = json.dumps(state_payload(state), ensure_ascii=False)
                 return self._send(200, body)
             if path == "/api/export":
                 with lock:

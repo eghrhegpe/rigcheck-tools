@@ -83,15 +83,23 @@ class WhiteboxCandidateShots(unittest.TestCase):
             sp = td / "sheet.json"
             sp.write_text(json.dumps(sheet, ensure_ascii=False), encoding="utf-8")
             out = td / "out"
-            rc = shots.main(["--sheet", str(sp), "--out-dir", str(out)])
+            rc = shots.main(["--sheet", str(sp), "--out-dir", str(out), "--zoom"])
             self.assertEqual(rc, 0)
             manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["rendered"], 2)
             self.assertEqual(manifest["failed"], 0)
+            zoomed = [c for c in manifest["candidates"] if c["rule"] == "SELF_INTERSECT"][0]
+            self.assertIn("zoom_a", zoomed["available_views"])
+            self.assertIn("zoom_b", zoomed["available_views"])
+            self.assertTrue((out / zoomed["zoom_a_png"]).is_file())
+            self.assertTrue((out / zoomed["zoom_b_png"]).is_file())
+            self.assertNotEqual((out / zoomed["zoom_a_png"]).read_bytes(),
+                                (out / zoomed["local_a_png"]).read_bytes())
             for c in manifest["candidates"]:
                 rels = [c["local_png"], c["context_png"]]
-                if c.get("local_a_png"):
-                    rels += [c["local_a_png"], c["local_b_png"]]
+                for k in ("local_a_png", "local_b_png", "zoom_a_png", "zoom_b_png"):
+                    if c.get(k):
+                        rels.append(c[k])
                 for rel in rels:
                     p = out / rel
                     self.assertTrue(p.exists())
@@ -108,13 +116,15 @@ class WhiteboxCandidateShots(unittest.TestCase):
             self.assertEqual(manifest["candidates"][0]["face_order"], asset["face_order"])
             self.assertTrue(manifest["candidates"][0]["identity_verified"])
             self.assertEqual(manifest["candidates"][0]["evidence_grade"], "EXACT")
-            self.assertEqual(len(tpl[sid]["evidence"]), 4)
+            self.assertEqual(len(tpl[sid]["evidence"]), 6)
+            self.assertIn(zoomed["zoom_a_png"], tpl[sid]["evidence"])
             for field in ("annotator", "review_status", "reviewed_at", "basis"):
                 self.assertIn(field, tpl[sid])
             self.assertIn("index.md", [p.name for p in out.iterdir()])
             idx = (out / "index.md").read_text(encoding="utf-8")
             self.assertIn(sid, idx)
             self.assertIn("local.png", idx)
+            self.assertIn("zoom_a.png", idx)
 
     def test_live_sheet_rejects_same_path_reordered_faces_and_legacy(self):
         with tempfile.TemporaryDirectory() as td:
