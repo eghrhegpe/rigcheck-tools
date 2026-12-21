@@ -361,19 +361,22 @@ def main():
             if b.bbone_segments > 1:
                 b.bbone_segments = 1
         print("SECTION collapse B-Bone %d 根" % n)
-    if bone:
-        pose_util.unmute_all()
-        pb = arm.pose.bones.get(bone)
-        if pb is None:
-            print("section 找不到骨 %s" % bone, file=sys.stderr)
+    from core import pose_sweep as ps
+    from core import pose_state
+    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+        if bone:
+            pose_util.unmute_all()
+            pb = arm.pose.bones.get(bone)
+            if pb is None:
+                print("section 找不到骨 %s" % bone, file=sys.stderr)
+                return 2
+            pose_util.mute(pb)
+            pose_util.set_world(pb, "x", deg)
+        bpy.context.view_layer.update()
+        if not render_slice(part, zcut, out, px=int(o.get("px", 620)),
+                            scale=float(o.get("scale", 0.34)), show_all="show-all" in o,
+                            hot="hot" in o, hot_thr=float(o.get("hot-thr", 2.5)),
+                            hot_top=int(o.get("hot-top", 40))):
             return 2
-        pose_util.mute(pb)
-        pose_util.set_world(pb, "x", deg)
-    bpy.context.view_layer.update()
-    if not render_slice(part, zcut, out, px=int(o.get("px", 620)),
-                        scale=float(o.get("scale", 0.34)), show_all="show-all" in o,
-                        hot="hot" in o, hot_thr=float(o.get("hot-thr", 2.5)),
-                        hot_top=int(o.get("hot-top", 40))):
-        return 2
     print("SECTION %s z=%.3f %s x%+.0f -> %s" % (part, zcut, bone or "-", deg, out))
     return 0

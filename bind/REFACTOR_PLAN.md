@@ -133,3 +133,10 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 
 - 步态纯判据：`tests/test_anim_gait_contract.py` 新增精确压线（sole 2mm / dual 12mm / slide 2mm / knee -5mm / edge 1.5× / 裙摆 69）全部通过，且每个指标刚越线只触发对应单项拒判。
 - 步态真实 Blender：`fixtures/make_gait_fixture.py` 支持 `--reverse-knee-mm`；`tests/test_anim_gait_blender.py` 验证 4mm 后偏（实测 knee=-4.0mm）正常 PASS，6mm 后偏（-6.0mm）仅膝前向项 FAIL，脚底/双支撑/滑步/边长比保持正常。
+
+## 2026-12-21 检测链姿态状态统一保护（不改变任何 G1–G10 阈值/判词）
+
+- 根因：姿态扫描/体检/取证会临时把目标骨 `rotation_mode` 切成 XYZ 来写欧拉角；只修正常退出路径不够，G6 特写、G6t 自动切面与异常退出仍会把四元数 Action 通道读成静默 0。
+- 统一实现：新增 `core/pose_state.py`，提供唯一 `capture_rotation_modes` / `restore_rotation_modes` / `preserve_pose_state` 上下文管理器；退出时无条件 `clear -> restore -> flush`，清姿态或业务代码抛异常都继续恢复。
+- 接入点：`core/pose_sweep.py`（`sweep`/`sweep_union`/`tear_marks`/`render_tear`/CLI 截图）、`bind/bind_audit.py`（各姿态体检及入口异常兜底）、`bind/bind_gate.py`（G3 探针、G6 特写、G6t 自动切面）、`core/section_matrix.py`、`core/section_compare.py`、`section/section_snapshot.py`。
+- 真实 Blender 回归：`tests/test_pose_state_blender.py` + `tests/pose_state_gate_probe.py` 在四元数 `walk_fixture` 夹具上压阈值触发 G6/G6t FAIL → 特写 PNG + 自动切面 PNG → G8 仍 OK；执行前后 rotation_mode 全一致、Action 逐帧姿态矩阵一致、重复执行判词一致、`--no-section` 判词/G8 不变；并注入扫描/清姿态/切面/特写/audit 异常验证退出恢复。`tests/test_pose_state.py` 纯单测覆盖上下文异常语义；已登记 `NATIVE_BLENDER_TESTS`。

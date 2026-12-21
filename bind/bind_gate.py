@@ -73,6 +73,7 @@ from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, SUSPECT_BONE_SHARE  
 from paths_hash import reports_root  # noqa: E402  报告根唯一事实源
 from core import rig_profile as rp    # noqa: E402  （G6 的阈值与 bind_audit/pose_sweep 同源，不另立一套）
 from proc_io import write_json  # noqa: E402
+from core import pose_state  # noqa: E402  统一姿态状态保护（退出路径恢复 rotation_mode）
 from bind import bind_scope as bs  # noqa: E402  骨架/网格/辅助件作用域唯一实现
 
 GATE_REV = 4
@@ -662,7 +663,11 @@ def apply_hair_arm_exempt(rows, w_arm, thresh=0.5):
 
 
 def _g6_closeup(arm, row, out_png, scale=0.14):
-    """在最坏边位置拍一张 140mm 特写（Workbench + cavity），返回路径或空串。"""
+    """在最坏边位置拍一张 140mm 特写（Workbench + cavity），返回路径或空串。
+
+    特写会临时摆骨；退出（含渲染异常）必须清姿态并恢复原始 rotation_mode，
+    否则紧随其后的 G8 会读到被切成 XYZ 的四元数通道（全 0）。
+    """
     part, bone, x, z = row.get("part"), row.get("bone"), float(row.get("x", 0)), float(row.get("z", 0))
     at = row.get("at")
     if not (part and bone and at):
@@ -670,36 +675,39 @@ def _g6_closeup(arm, row, out_png, scale=0.14):
     from core import pose_sweep as ps
     sc = bpy.context.scene
     _eng = sc.render.engine
-    try:
-        ps._pose2(arm, bone, x, z)
-        for ob in bpy.data.objects:
-            if ob.type == "MESH" and ob.name.startswith("WGT-"):
-                ob.hide_render = True
-        sc.render.engine = "BLENDER_WORKBENCH"
-        sh = sc.display.shading
-        sh.light = "STUDIO"; sh.color_type = "SINGLE"
-        sh.single_color = (0.82, 0.70, 0.66)
-        sh.show_cavity = True; sh.cavity_type = "BOTH"
-        sc.render.resolution_x = sc.render.resolution_y = 900
-        cam_d = bpy.data.cameras.new("g6cam"); cam_d.type = "ORTHO"; cam_d.ortho_scale = scale
-        cam = bpy.data.objects.new("g6cam", cam_d); sc.collection.objects.link(cam)
-        ctr = mathutils.Vector(at)
-        cam.location = ctr + mathutils.Vector((0, -1, 0.10))
-        cam.rotation_mode = "QUATERNION"
-        cam.rotation_quaternion = (ctr - cam.location).to_track_quat("-Z", "Y")
-        os.makedirs(os.path.dirname(out_png), exist_ok=True)
-        sc.render.filepath = out_png
-        old_cam = sc.camera
-        sc.camera = cam
-        bpy.ops.render.render(write_still=True)
-        sc.camera = old_cam
-        bpy.data.objects.remove(cam, do_unlink=True)
-        print("GATE G6 closeup -> %s（%s @ %s %+.0f°/%+.0f°）" % (out_png, part, bone, x, z))
-        return out_png
-    finally:
-        sc.render.engine = _eng
-        ps._clear(arm)
-
+    old_cam = sc.camera
+    cam = None
+    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+        try:
+            ps._pose2(arm, bone, x, z)
+            for ob in bpy.data.objects:
+                if ob.type == "MESH" and ob.name.startswith("WGT-"):
+                    ob.hide_render = True
+            sc.render.engine = "BLENDER_WORKBENCH"
+            sh = sc.display.shading
+            sh.light = "STUDIO"; sh.color_type = "SINGLE"
+            sh.single_color = (0.82, 0.70, 0.66)
+            sh.show_cavity = True; sh.cavity_type = "BOTH"
+            sc.render.resolution_x = sc.render.resolution_y = 900
+            cam_d = bpy.data.cameras.new("g6cam"); cam_d.type = "ORTHO"; cam_d.ortho_scale = scale
+            cam = bpy.data.objects.new("g6cam", cam_d); sc.collection.objects.link(cam)
+            ctr = mathutils.Vector(at)
+            cam.location = ctr + mathutils.Vector((0, -1, 0.10))
+            cam.rotation_mode = "QUATERNION"
+            cam.rotation_quaternion = (ctr - cam.location).to_track_quat("-Z", "Y")
+            os.makedirs(os.path.dirname(out_png), exist_ok=True)
+            sc.render.filepath = out_png
+            sc.camera = cam
+            bpy.ops.render.render(write_still=True)
+            print("GATE G6 closeup -> %s（%s @ %s %+.0f°/%+.0f°）" % (out_png, part, bone, x, z))
+            return out_png
+        finally:
+            sc.render.engine = _eng
+            try:
+                sc.camera = old_cam
+            finally:
+                if cam is not None:
+                    bpy.data.objects.remove(cam, do_unlink=True)
 
 def parse_gate_options(argv=None):
     """把 main 的选项默认值收在一处（纯函数，便于单测默认阈值不漂）。"""
@@ -1205,7 +1213,8 @@ def run_torso_gate(arm, meshes, *, enabled=True, deform_enabled=True,
         base_path = _P(out_json) if out_json else _P(".")
         sect_png = str(base_path.with_suffix("")) + "_section.png"
         sect_png, _z = auto_section({"section-scale": section_scale}, wpart, wbone,
-                                    float(wt.get("x", 0.0)), sect_png, hot_edges=True)
+                                    float(wt.get("x", 0.0)), sect_png, hot_edges=True,
+                                    arm=arm)
         sect_png = sect_png or ""
         if sect_png:
             print("GATE  section %s（%s %s %s° 热边高度，判红自动出图）"
@@ -1436,6 +1445,7 @@ def run_bone_live_gate(arm, meshes, probes, probe_empty, probe_deg, min_move, mi
     dead, moves, muted_n = [], [], 0
     # 探针名回退（ADR §二十.28）：手绑/Rigify 混用的资产里形变骨可能就叫 `upper_arm.L`，
     # 没有 `DEF-` 前缀。缺 DEF-xxx 时按裸名再找一次，并在 JSON 记录 bone_type，别当成死骨。
+    all_modes = pose_state.capture_rotation_modes(arm)
     plan = []
     for bn in probes:
         if bn in arm.pose.bones:
@@ -1453,7 +1463,6 @@ def run_bone_live_gate(arm, meshes, probes, probe_empty, probe_deg, min_move, mi
             moves.append((bn, None, 0, None, kind))
             continue
         cons = [(c, c.mute) for c in pb.constraints]
-        old_mode = pb.rotation_mode
         old_basis = pb.matrix_basis.copy()
         old = list(pb.rotation_euler)
         try:
@@ -1468,7 +1477,7 @@ def run_bone_live_gate(arm, meshes, probes, probe_empty, probe_deg, min_move, mi
             mm = max((max_disp(a, b) for a, b in zip(rest, now)), default=0.0)
             nv = sum(moved_count(a, b, min_move) for a, b in zip(rest, now))
         finally:
-            pb.rotation_mode = old_mode
+            pose_state.restore_rotation_modes(arm, all_modes)
             pb.matrix_basis = old_basis
             for c, m0 in cons:
                 c.mute = m0
@@ -1740,8 +1749,24 @@ def skeleton_chain_gate(arm, meshes, tags_path=None):
     return weighted, chain_bad
 
 
-def auto_section(o, part, bone, deg, out_png, hot_edges=False):
-    """G6t 判红自动切面（原 main 内嵌函数；失败返回 ("", None) 不把判词带崩）。"""
+def _auto_section_now(sc, o, part, bone, deg, out_png, hot_edges=False):
+    z, n_hot = sc.hottest_z(part, bone, deg)
+    if z is None:
+        return "", None
+    p = sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)),
+                        hot=hot_edges)
+    if p:
+        print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
+              % (part, bone, deg, z, n_hot, out_png))
+    return p, z
+
+
+def auto_section(o, part, bone, deg, out_png, hot_edges=False, arm=None):
+    """G6t 判红自动切面（原 main 内嵌函数；失败返回 ("", None) 不把判词带崩）。
+
+    `hottest_z` 会把目标骨 set_world 成 XYZ 且保持姿势给 `render_slice` 拍摄；
+    这里统一包一层保护：无论切面成功、无热边还是抛异常，退出都清姿态并恢复旋转模式。
+    """
     # 判红自动切面（ADR §二十.16）：G6t FAIL 时按「最热边高度」切一刀出图。
     # 为什么挂在闸门里而不是事后手搓：判红的瞬间才知道是哪根骨、哪个角度、哪个件；
     # 隔一天再查，`worst_bone/deg` 是有的，但「坏在哪一圈」得重新摆姿势才算得出来。
@@ -1749,15 +1774,14 @@ def auto_section(o, part, bone, deg, out_png, hot_edges=False):
         from core import section_compare as _sc
     except Exception:
         return "", None
-    z, n_hot = _sc.hottest_z(part, bone, deg)
-    if z is None:
-        return "", None
-    p = _sc.render_slice(part, z, out_png, px=560, scale=float(o.get("section-scale", 0.34)),
-                         hot=hot_edges)
-    if p:
-        print("SECTION %s @%s %+.0f° z=%.3f（热边 %d 条）-> %s"
-              % (part, bone, deg, z, n_hot, out_png))
-    return p, z
+    if arm is None:
+        find_arm = getattr(_sc, "_main_armature", None)
+        arm = find_arm() if callable(find_arm) else None
+    if arm is None:
+        return _auto_section_now(_sc, o, part, bone, deg, out_png, hot_edges)
+    from core import pose_sweep as ps
+    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+        return _auto_section_now(_sc, o, part, bone, deg, out_png, hot_edges)
 
 
 @dataclass

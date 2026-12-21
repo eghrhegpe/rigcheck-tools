@@ -38,8 +38,10 @@ from core import partclass as _pc, sweep as _cs, cli as _cli   # 分类/判词/�
 from core import metrics as mm                                   # 边长/尖刺/p999 内核（批23 搬进 core.metrics）
 from core.part_features import enable_role_classification as _pf_enable_role_classification  # noqa: E402
 from core import pose as _cp                                    # 底姿铺开/叠角（批22）
+from core import pose_state as _pose_state                      # 统一旋转模式保护（退出路径恢复）
 
 
+import functools
 import math
 
 try:                       # mathutils 只在 bpy 里；纯函数测试要在系统 python 下能 import
@@ -118,18 +120,13 @@ def verdict(rows, limits, spike_limits=None):
 
 
 # ---------------- bpy 侧 ----------------
-def _capture_rotation_modes(arm):
-    """记录原始 rotation_mode：合成探针会临时改成 XYZ，不能把四元数 Action 通道永久弄失效。"""
-    return {pb.name: pb.rotation_mode for pb in arm.pose.bones}
-
-
-def _restore_rotation_modes(arm, modes):
-    for pb in arm.pose.bones:
-        mode = modes.get(pb.name)
-        if mode and pb.rotation_mode != mode:
-            pb.rotation_mode = mode
-
-
+def _preserve_pose(fn):
+    """扫描/取证退出（含异常）时统一清姿态、恢复 rotation_mode、刷新依赖图。"""
+    @functools.wraps(fn)
+    def wrapper(arm, *args, **kwargs):
+        with _pose_state.preserve_pose_state(arm, clear=_clear, flush=_flush):
+            return fn(arm, *args, **kwargs)
+    return wrapper
 
 
 
@@ -222,9 +219,9 @@ def _refine_measure_loop(arm, rows, measure, bones, xs, zs, refine, refine_top,
     return len(plan), poses_added
 
 
+@_preserve_pose
 def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_top=3,
           refine_mode="v1", limits=None, spike_limits=None, stats=None, ablate=None):
-    orig_modes = _capture_rotation_modes(arm)
     t0 = time.perf_counter()
     _clear(arm)
     if BASE:
@@ -329,12 +326,10 @@ def sweep(arm, meshes, bones, xs, zs, shotdir=None, shots=0, refine=0, refine_to
                                      for r in rows})
         stats["duplicate_eval_count"] = max(0, poses_n - stats["unique_poses"])
         stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
-    _clear(arm)
-    _restore_rotation_modes(arm, orig_modes)
-    _flush()
     return rows
 
 
+@_preserve_pose
 def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=None,
                 refine=0, refine_top=3, refine_mode="v1", limits=None, spike_limits=None,
                 stats=None, ablate=None):
@@ -347,7 +342,6 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
     返回行形如 {"part": "*union*", "class": c, "part_worst": 件名, ...}；
     `part_worst` 是全局最坏边所在件，留给判红自动切面/矩阵定位用。
     """
-    orig_modes = _capture_rotation_modes(arm)
     t0 = time.perf_counter()
     _clear(arm)
     if BASE:
@@ -438,14 +432,11 @@ def sweep_union(arm, meshes, bones, xs, zs, klass_filter=None, klass_override=No
                                      for r in rows})
         stats["duplicate_eval_count"] = max(0, poses_n - stats["unique_poses"])
         stats["elapsed_s"] = round(time.perf_counter() - t0, 3)
-    _clear(arm)
-    _restore_rotation_modes(arm, orig_modes)
-    _flush()
     return rows
 
 
-def tear_marks(arm, meshes, bone, ax, az, limit=2.75, cap=4000):
-    """返回「摆到这一格时边长比 > limit」的边中点（世界坐标），用来打红点。"""
+def _tear_marks_impl(arm, meshes, bone, ax, az, limit=2.75, cap=4000):
+    """返回「摆到这一格时边长比 > limit」的边中点（世界坐标），不负责清姿态。"""
     if not _pose2(arm, bone, ax, az):
         return np.zeros((0, 3))
     pts = []
@@ -475,14 +466,25 @@ def tear_marks(arm, meshes, bone, ax, az, limit=2.75, cap=4000):
     return P
 
 
+@_preserve_pose
+def tear_marks(arm, meshes, bone, ax, az, limit=2.75, cap=4000):
+    """返回「摆到这一格时边长比 > limit」的边中点；退出时清姿态并恢复旋转模式。"""
+    return _tear_marks_impl(arm, meshes, bone, ax, az, limit=limit, cap=cap)
+
+
 def render_tear(arm, meshes, bone, ax, az, path, views="front", limit=2.75):
     """把超线边打成红点，灰模 X-Ray 出图（顶点色在 Workbench 上不可靠，改画几何）。"""
+    with _pose_state.preserve_pose_state(arm, clear=_clear, flush=_flush):
+        return _render_tear_now(arm, meshes, bone, ax, az, path, views, limit)
+
+
+def _render_tear_now(arm, meshes, bone, ax, az, path, views="front", limit=2.75):
     import math as _m
 
     from mathutils import Vector
     from core import render_common as rc
 
-    P = tear_marks(arm, meshes, bone, ax, az, limit=limit)
+    P = _tear_marks_impl(arm, meshes, bone, ax, az, limit=limit)
     if not len(P):
         print("TEAR 无超线边")
         return []
@@ -598,12 +600,13 @@ def main(argv=None) -> int:
     if shotdir and int(o.get("shots", 0) or 0) > 0:
         os.makedirs(str(shotdir), exist_ok=True)
         for i, r in enumerate(top[:int(o["shots"])]):
-            if not _pose2(arm, r["bone"], r["x"], r["z"]):
-                continue
-            from core.bone_render import _shoot as shoot_bones   # noqa: E402
-            p = os.path.join(str(shotdir), "sweep_%02d_%s_x%+d_z%+d.png"
-                             % (i, r["bone"].replace("DEF-upper_arm.", ""), r["x"], r["z"]))
-            print("SHOT " + " ".join(shoot_bones(arm, meshes, [], p, "front")))
+            with _pose_state.preserve_pose_state(arm, clear=_clear, flush=_flush):
+                if not _pose2(arm, r["bone"], r["x"], r["z"]):
+                    continue
+                from core.bone_render import _shoot as shoot_bones   # noqa: E402
+                p = os.path.join(str(shotdir), "sweep_%02d_%s_x%+d_z%+d.png"
+                                 % (i, r["bone"].replace("DEF-upper_arm.", ""), r["x"], r["z"]))
+                print("SHOT " + " ".join(shoot_bones(arm, meshes, [], p, "front")))
     return 1 if v != "OK" else 0
 
 

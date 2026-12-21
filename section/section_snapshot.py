@@ -56,13 +56,25 @@ def main():
         print("需要 --out", file=sys.stderr)
         return 2
     out.mkdir(parents=True, exist_ok=True)
-    z, n_hot = sc.hottest_z(part, bone, deg)
-    if z is None:
-        print("SNAPSHOT 找不到 %s/%s" % (part, bone), file=sys.stderr)
-        return 2
+    from core import pose_sweep as ps
+    from core import pose_state
+    arm = sc._main_armature()
     png = out / ("snap_%s.png" % tag)
-    sc.render_slice(part, z, str(png), px=px, scale=float(o.get("scale", 0.34)),
-                    hot=("nohot" not in o))
+    if arm is not None:
+        with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+            z, n_hot = sc.hottest_z(part, bone, deg)
+            if z is None:
+                print("SNAPSHOT 找不到 %s/%s" % (part, bone), file=sys.stderr)
+                return 2
+            sc.render_slice(part, z, str(png), px=px, scale=float(o.get("scale", 0.34)),
+                            hot=("nohot" not in o))
+    else:
+        z, n_hot = sc.hottest_z(part, bone, deg)
+        if z is None:
+            print("SNAPSHOT 找不到 %s/%s" % (part, bone), file=sys.stderr)
+            return 2
+        sc.render_slice(part, z, str(png), px=px, scale=float(o.get("scale", 0.34)),
+                        hot=("nohot" not in o))
     d = stats(png)
     d.update({"part": part, "bone": bone, "deg": deg, "z": round(z, 4), "hot_edges": n_hot})
     js = out / ("snap_%s.json" % tag)

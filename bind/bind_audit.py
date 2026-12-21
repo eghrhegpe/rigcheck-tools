@@ -41,6 +41,7 @@ import numpy as np
 from core import part_split as ps    # noqa: E402
 from core import rig_profile as rp    # noqa: E402
 import riglib  # noqa: E402
+from core import pose_state
 from core import weight_rebind as wr    # noqa: E402
 from rigcheck_util import ensure_utf8_stdio, parse_kv_argv, write_json, _finite_json  # noqa: E402
 from core.verdict import emit_rc  # noqa: E402  （判决出口：core/verdict.py）
@@ -124,22 +125,22 @@ def resolve_pose_bone(arm, bone):
 
 
 _ORIG_ROT_MODES = {}
+_AUDIT_ARM = None
 
 
 def _capture_rotation_modes(arm):
     """审计前记住各骨旋转模式：体检只该临时摆姿态，不能把动画骨永久改成 XYZ。"""
+    global _AUDIT_ARM
     _ORIG_ROT_MODES.clear()
-    _ORIG_ROT_MODES.update({pb.name: pb.rotation_mode for pb in arm.pose.bones})
+    _ORIG_ROT_MODES.update(pose_state.capture_rotation_modes(arm))
+    _AUDIT_ARM = arm
 
 
 def _clear(arm):
     # 若先把四元数骨改成 XYZ，后续 bind_gate G8 读 rotation_quaternion Action 会静默全 0。
     # 清姿态前恢复原模式；未经过 main 场景初始化时退回旧行为。
     if _ORIG_ROT_MODES:
-        for pb in arm.pose.bones:
-            mode = _ORIG_ROT_MODES.get(pb.name)
-            if mode and pb.rotation_mode != mode:
-                pb.rotation_mode = mode
+        pose_state.restore_rotation_modes(arm, _ORIG_ROT_MODES)
     riglib.clear_pose(arm, keep_mode=bool(_ORIG_ROT_MODES), flush=_flush)
 
 
@@ -526,7 +527,7 @@ def run_semantic(meshes):
             "scan_objects": [o.name for o in targets]}
 
 
-def main(argv=None) -> int:
+def _main_impl(argv=None) -> int:
     o = parse_kv_argv(argv) if argv is not None else parse_kv_argv()
     SKIPPED.clear()
     NOOP.clear()
@@ -673,6 +674,20 @@ def main(argv=None) -> int:
                             "--heat", "--heat-thresh", str(a["xtalk"])])
         print(f"SHOTS {len(need)} 个越线姿态 -> {shots}")
     return 0 if not bad else 3
+
+
+def main(argv=None) -> int:
+    """入口包装：体检无论正常返回还是中途抛异常，都清姿态并恢复原始旋转模式。"""
+    global _AUDIT_ARM
+    try:
+        return _main_impl(argv)
+    finally:
+        arm, _AUDIT_ARM = _AUDIT_ARM, None
+        if arm is not None and _ORIG_ROT_MODES:
+            try:
+                riglib.clear_pose(arm, keep_mode=True, flush=_flush)
+            finally:
+                pose_state.restore_rotation_modes(arm, _ORIG_ROT_MODES, flush=_flush)
 
 
 if __name__ == "__main__":

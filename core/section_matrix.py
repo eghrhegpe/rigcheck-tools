@@ -23,6 +23,7 @@ except Exception:  # noqa: BLE001
     bpy = None
 
 from core import pose_sweep as ps    # noqa: E402
+from core import pose_state          # noqa: E402
 from core import section_compare as sc  # noqa: E402
 from rigcheck_util import parse_kv_argv  # noqa: E402
 
@@ -41,23 +42,24 @@ def render_cells(part, bones, degs, outdir, px=240, scale=0.34, z_default=None):
     if arm is None or tgt is None:
         return []
     res = []
-    for b in bones:
-        for d in degs:
-            tag = "%s_%+.0f" % (b.replace("DEF-", "").replace(".", "-"), d)
-            rows = ps.sweep(arm, [tgt], [b], [d], [0.0])
-            p999 = rows[0]["p999"] if rows else 0.0
-            spike = rows[0].get("spike_rate", 0.0) if rows else 0.0
-            pu.unmute_all()
-            ps._clear(arm)
-            z, n_hot = sc.hottest_z(part, b, d)
-            if z is None:
-                continue
-            if n_hot == 0 and z_default:
-                z = float(z_default)
-            png = str(outdir / ("%s.png" % tag))
-            # 矩阵每格装的是单件：固定画幅会把小件拍成一角 → 自适应包围盒（fit=True）
-            sc.render_slice(part, z, png, px=px, scale=scale, hot=True, fit=True)
-            res.append((tag, b, d, z, p999, spike, n_hot, png))
+    with pose_state.preserve_pose_state(arm, clear=ps._clear, flush=ps._flush):
+        for b in bones:
+            for d in degs:
+                tag = "%s_%+.0f" % (b.replace("DEF-", "").replace(".", "-"), d)
+                rows = ps.sweep(arm, [tgt], [b], [d], [0.0])
+                p999 = rows[0]["p999"] if rows else 0.0
+                spike = rows[0].get("spike_rate", 0.0) if rows else 0.0
+                pu.unmute_all()
+                ps._clear(arm)
+                z, n_hot = sc.hottest_z(part, b, d)
+                if z is None:
+                    continue
+                if n_hot == 0 and z_default:
+                    z = float(z_default)
+                png = str(outdir / ("%s.png" % tag))
+                # 矩阵每格装的是单件：固定画幅会把小件拍成一角 → 自适应包围盒（fit=True）
+                sc.render_slice(part, z, png, px=px, scale=scale, hot=True, fit=True)
+                res.append((tag, b, d, z, p999, spike, n_hot, png))
     return res
 
 
