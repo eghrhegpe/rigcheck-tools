@@ -32,7 +32,7 @@ _ROOT = _boot_os.path.dirname(_boot_os.path.dirname(_boot_os.path.dirname(_boot_
 if _ROOT not in _boot_sys.path:
     _boot_sys.path.insert(0, _ROOT)
 
-from paths_hash import text_digest  # noqa: E402
+from paths_hash import sha256_file, text_digest  # noqa: E402
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -317,7 +317,7 @@ def render_candidate(ctx, asset, item, out_dir):
         item, coords, tri, tri_parts)
     cid = item.get("id")
     rule = item.get("rule")
-    base = safe_base(cid, rule)
+    base = safe_base(item["candidate_ref"], rule)
     shots_dir = Path(out_dir) / "shots"
     shots_dir.mkdir(parents=True, exist_ok=True)
     cand_tail = "#".join(str(cid).split("#")[-2:])
@@ -344,6 +344,7 @@ def render_candidate(ctx, asset, item, out_dir):
                       shots_dir / (base + "_context.png"), la, lb, b_first)
     return {
         "id": cid,
+        "candidate_ref": item["candidate_ref"],
         "rule": rule,
         "asset": asset,
         "base": base,
@@ -390,6 +391,7 @@ def build_index(manifest, out_dir, sheet_path):
              "- 标注表：`%s`" % sheet_path,
              "- 候选截图 %d 条；每条含 `local`（局部特写）与 `context`（整模上下文）。" % len(manifest["candidates"]),
              "- 颜色：红 = face_a / part_a / source；青 = face_b / part_b / target；琥珀圈 = 候选位置锚点。",
+             "- 缺少来源证明、源件换版或面序不同的旧表不会生成截图，请重新跑标注表。",
              "- 高亮面叠画在最上层，用于确认「检测器指向哪个几何」，不代表真值判词。", "",
              "| 候选 | 规则 | 读数 | 局部 | 上下文 |", "|---|---|---|---|---|"]
     for c in manifest["candidates"]:
@@ -427,6 +429,7 @@ def build_label_template(manifest):
     for c in manifest["candidates"]:
         out[c["id"]] = {
             "label": None,
+            "candidate_ref": c["candidate_ref"],
             "annotator": "",
             "review_status": "pending",
             "reviewed_at": "",
@@ -434,6 +437,23 @@ def build_label_template(manifest):
             "basis": "",
         }
     return out
+
+
+def _verified_mesh(asset, expected):
+    from core.evidence_version import is_valid_sha256
+    from core.mesh_io import mesh_source_snapshot
+    from diagnostics.experiment.whitebox_label_sheet import mesh_face_order
+
+    if not isinstance(expected, dict) or not is_valid_sha256(expected.get("source_sha256")):
+        raise ValueError("missing_source_proof: 请重新生成白模标注表")
+    with mesh_source_snapshot(asset) as snapshot:
+        digest = sha256_file(snapshot)
+        if digest != expected["source_sha256"]:
+            raise ValueError("source_mismatch: 当前模型与候选标注表不是同一版本")
+        ctx = _load_mesh(snapshot)
+        if mesh_face_order(digest, ctx[3]) != expected:
+            raise ValueError("face_order_mismatch: 三角化面序与候选标注表不一致")
+        return ctx
 
 
 def main(argv=None):
@@ -453,16 +473,37 @@ def main(argv=None):
     pairs = select_items(sheet, ids=a.ids, rules=a.rules, limit=a.limit)
     if not pairs:
         print("没有匹配的候选")
-        return 2
+    from collections import Counter
+    from diagnostics.experiment.whitebox_label_sheet import candidate_ref
+    assets = {id(item): a for a in sheet.get("assets", []) for item in a.get("items", [])}
+    id_counts = Counter(item.get("id") for a in sheet.get("assets", []) for item in a.get("items", []))
     out_dir = Path(a.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    contexts = {}
+    contexts, invalid_sources = {}, {}
     manifest = {"sheet": str(sheet_path), "candidates": [], "errors": []}
     for idx, (asset, item) in enumerate(pairs):
         try:
-            if asset not in contexts:
-                contexts[asset] = _load_mesh(asset)
-            rec = render_candidate(contexts[asset], asset, item, out_dir)
+            doc = assets[id(item)]
+            proof = doc.get("face_order")
+            if not item.get("id") or id_counts[item["id"]] != 1:
+                raise ValueError("duplicate_or_missing_candidate_id")
+            cache_key = id(doc)
+            if cache_key not in contexts and cache_key not in invalid_sources:
+                try:
+                    contexts[cache_key] = _verified_mesh(asset, proof)
+                except (OSError, ValueError) as exc:
+                    invalid_sources[cache_key] = str(exc)
+            if cache_key in invalid_sources:
+                raise ValueError(invalid_sources[cache_key])
+            ctx = contexts[cache_key]
+            if candidate_ref(proof, item) != item.get("candidate_ref"):
+                raise ValueError("candidate_ref_mismatch: 候选定位或读数已变")
+            if item.get("rule") == "SELF_INTERSECT" and any(
+                    type(item.get(k)) is not int or not 0 <= item[k] < len(ctx[3])
+                    for k in ("face_a", "face_b")):
+                raise ValueError("candidate_face_out_of_bounds")
+            rec = render_candidate(ctx, asset, item, out_dir)
+            rec["face_order"] = proof
             manifest["candidates"].append(rec)
             print("[%d/%d] %s → %s" % (idx + 1, len(pairs), rec["id"], rec["base"]))
         except Exception as exc:  # 单候选渲染失败不拖垮整批
@@ -480,7 +521,7 @@ def main(argv=None):
     print("manifest → %s" % (out_dir / "manifest.json"))
     print("template → %s" % tpl_path)
     print("index → %s" % idx_md)
-    return 0 if manifest["failed"] == 0 else 1
+    return 2 if not pairs else int(manifest["failed"] != 0)
 
 
 if __name__ == "__main__":

@@ -38,7 +38,8 @@
 - 候选保留 `report_verdict`（旧报告总判词）、`current_verdict`（当前基线，由
   `--current-reports` 对照，不覆盖历史）、`report_consistent` 与 `annotation`。
 - `--labels` 的 JSON 值为 `"T"|"A"|"?"`，或对象
-  `{label, annotator, review_status, reviewed_at, evidence, basis}`（写入 `annotation`）。
+  `{label, candidate_ref, annotator, review_status, reviewed_at, evidence, basis}`。
+  计分只用截图模板携带同一候选引用的 T/A/?；旧标签保留在旧文件中，不自动迁移。
 - 各提醒规则精确率 `T / (T + A)`（未标与 ? 不计），按规则附 `stat_unit`。
 - `--current-reports` 指向当前检测器重跑的报告目录，按相对 `file` 和源件指纹核对。
   指定后，WELD 候选只依赖已核对的当前焊接判据；旧判词仍保留。
@@ -79,7 +80,24 @@ STAT_UNITS = {
     "WELD_STUCK": "part_pair_seam",
     "CONTROL": "part",
 }
-ANNOTATION_FIELDS = ("annotator", "review_status", "reviewed_at", "evidence", "basis")
+ANNOTATION_FIELDS = ("candidate_ref", "annotator", "review_status", "reviewed_at", "evidence", "basis")
+
+
+def mesh_face_order(source_sha256, triangles):
+    """Reuse G1's little-endian triangle-order witness for whitebox snapshots."""
+    from core.mesh_io import MESH_SNAPSHOT_VERSION
+
+    return {"source_sha256": source_sha256, "source_snapshot": MESH_SNAPSHOT_VERSION,
+            "encoding": "u32le-v1",
+            "indices_sha256": _ph.bytes_digest(triangles.astype("<u4", copy=False).tobytes())}
+
+
+def candidate_ref(face_order, item):
+    fields = {k: v for k, v in item.items()
+              if k not in ("candidate_ref", "label", "annotation", "report_verdict",
+                           "current_verdict", "report_consistent", "sampling_probability")}
+    payload = json.dumps([1, face_order, fields], sort_keys=True, separators=(",", ":"))
+    return _ph.text_digest(payload)
 
 
 def annotation_label(rec):
@@ -120,7 +138,7 @@ def _report_index(reports_dir):
     return idx
 
 
-def _matched_current_report(current_idx, file, src_path):
+def _current_report(current_idx, file):
     """G1 报告的 src_sha 口径为 SHA256 前 16 位，不代表面序已核验。"""
     if file not in current_idx:
         return None, "missing_report"
@@ -130,8 +148,6 @@ def _matched_current_report(current_idx, file, src_path):
     expected = doc.get("src_sha")
     if not isinstance(expected, str) or len(expected) != 16:
         return None, "missing_source_digest"
-    if _ph.sha256_of(src_path, short=16) != expected:
-        return None, "source_mismatch"
     return doc, None
 
 
@@ -276,8 +292,8 @@ def _part_fields(idx, p2):
     }
 
 
-def self_intersect_items(src_path, topo, pa, parts, key, report_doc=None,
-                         limit_mid=SI_MID_TOP):
+def self_intersect_items(src_path, pa, parts, key, report_doc=None,
+                         limit_mid=SI_MID_TOP, *, tri, face_order):
     """把 SELF_INTERSECT 展开成逐面事件的候选，并映射到 part_peek 分件号。"""
     from tools.geometry import self_intersect as SI
     from tools.gate import g1gate
@@ -299,20 +315,23 @@ def self_intersect_items(src_path, topo, pa, parts, key, report_doc=None,
     status = r.get("status")
     truncated = bool(r.get("evidence_truncated"))
     if source != "rerun" or status == "UNVERIFIED":
-        row = _check_map(report_doc).get("SELF_INTERSECT") or {}
-        rep_ev = list(row.get("evidence") or [])
-        if rep_ev:
+        rows = [r for r in ((report_doc or {}).get("checks") or [])
+                if isinstance(r, dict) and r.get("code") == "SELF_INTERSECT"]
+        row = rows[0] if len(rows) == 1 else {}
+        rep_ev = row.get("evidence")
+        if (isinstance(rep_ev, list) and rep_ev and row.get("exec") == "OK"
+                and row.get("face_order") == face_order
+                and report_doc.get("src_sha") == face_order["source_sha256"][:16]):
             evidence = rep_ev
             source = "report_top5"
             truncated = True
-            if status not in ("ERROR", "UNVERIFIED"):
-                status = row.get("level") or status
+        elif rep_ev:
+            r["fallback_issue"] = "report_face_order_unverified"
 
     # 相交事件原始面号 → part_peek 三角化后的分件号（同一 OBJ 原始面序，0-based 三角形）。
     tri_parts = None
     mapping_note = None
     try:
-        tri = SI.triangulate(topo.faces)
         vc = pa.get("vertex_comp") or []
         tri_parts = []
         for t in tri:
@@ -333,7 +352,10 @@ def self_intersect_items(src_path, topo, pa, parts, key, report_doc=None,
     for hit in evidence:
         if not isinstance(hit, dict):
             continue
-        if hit.get("face_b") is None or hit.get("type") not in ("TRANSVERSE", "EDGE_PIERCE"):
+        if hit.get("type") not in ("TRANSVERSE", "EDGE_PIERCE"):
+            continue
+        if any(type(hit.get(k)) is not int or not 0 <= hit[k] < len(tri)
+               for k in ("face_a", "face_b")):
             continue
         raw = hit.get("pen_depth")
         if raw is None:
@@ -419,6 +441,7 @@ def self_intersect_items(src_path, topo, pa, parts, key, report_doc=None,
         "selected": len(items),
         "evidence_truncated": truncated,
         "mapping_note": mapping_note,
+        "fallback_issue": r.get("fallback_issue"),
     }
     if r.get("error"):
         summary["error"] = r["error"]
@@ -520,12 +543,22 @@ def weld_seam_items(topo, pa, parts, key, report_doc=None, tol_mm=WELD_SEAM_MM):
 def extract_asset(src_path, report_path=None, control_seed=DEFAULT_CONTROL_SEED,
                   self_intersect=True, *, current_report=None, current_report_issue=None):
     """提取单资产当前会触发的逐件/逐对/逐处候选（只读）。"""
-    from core import mesh_topology, part_peek, buried_sheet as bs
+    from core.mesh_io import mesh_source_snapshot
 
-    src_path = str(src_path)
+    with mesh_source_snapshot(src_path) as snapshot:
+        return _extract_snapshot(str(src_path), snapshot, report_path, control_seed,
+                                 self_intersect, current_report, current_report_issue)
+
+
+def _extract_snapshot(src_path, snapshot, report_path, control_seed, self_intersect,
+                      current_report, current_report_issue):
+    from core import mesh_topology, part_peek, buried_sheet as bs, self_intersect as si
+
     report_doc = _read_report(report_path) if report_path else {}
-    topo = mesh_topology.build(src_path)
-    pa = part_peek.analyze(src_path, vertex_maps=True, topo=topo, with_bowtie=False)
+    topo = mesh_topology.build(snapshot)
+    pa = part_peek.analyze(snapshot, vertex_maps=True, topo=topo, with_bowtie=False)
+    tri = si.triangulate(topo.faces)
+    order = mesh_face_order(_ph.sha256_file(snapshot), tri)
     parts = pa.get("parts") or []
     key = str(report_path) if report_path else Path(src_path).name
 
@@ -576,11 +609,13 @@ def extract_asset(src_path, report_path=None, control_seed=DEFAULT_CONTROL_SEED,
     si_summary = None
     if self_intersect:
         si_items, si_summary = self_intersect_items(
-            src_path, topo, pa, parts, key, report_doc)
+            snapshot, pa, parts, key, report_doc, tri=tri, face_order=order)
         items.extend(si_items)
 
     if current_report is not None:
-        current_report_issue = _current_weld_reason(current_report)
+        current_report_issue = (_current_weld_reason(current_report)
+                                if current_report["src_sha"] == order["source_sha256"][:16]
+                                else "source_mismatch")
     if current_report_issue:
         weld_summary = {"triggered": None, "report_source": "current",
                         "status": "UNVERIFIED", "reason": current_report_issue}
@@ -593,8 +628,11 @@ def extract_asset(src_path, report_path=None, control_seed=DEFAULT_CONTROL_SEED,
         weld_summary["report_source"] = "current" if current_report is not None else "archive"
         items.extend(weld_items)
     annotate_report_fields(items, report_doc, None)
+    for item in items:
+        item["candidate_ref"] = candidate_ref(order, item)
 
     return {
+        "face_order": order,
         "asset": src_path,
         "key": key,
         "parts_total": len(parts),
@@ -703,10 +741,12 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
     current_idx = _report_index(current_reports_dir) if current_reports_dir else {}
     for idx, (src, rep) in enumerate(pairs):
         old_doc = _read_report(rep)
-        current_doc, issue = (_matched_current_report(current_idx, old_doc.get("file"), src)
+        current_doc, issue = (_current_report(current_idx, old_doc.get("file"))
                               if current_reports_dir else (None, None))
         a = extract_asset(src, rep, control_seed=control_seed, self_intersect=self_intersect,
                           current_report=current_doc, current_report_issue=issue)
+        if current_doc and current_doc["src_sha"] != a["face_order"]["source_sha256"][:16]:
+            current_doc = None
         a.update(_read_report_context(rep, report_doc=old_doc))
         annotate_report_fields(a["items"], old_doc, current_doc)
         a["report_verdict"] = old_doc.get("verdict")
@@ -727,20 +767,26 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
         print("[%d/%d] %s（%d 候选）" % (idx + 1, len(pairs), Path(src).name, len(a["items"])))
     items = _all_items(assets)
     labels = labels or {}
+    accepted_labels, unverified_labels = {}, 0
     for it in items:
         rec = labels.get(it["id"])
         lbl = annotation_label(rec)
         if lbl is not None:
             if lbl not in VALID_LABELS:
                 raise ValueError(f"未知标注 {lbl!r}（id={it['id']}）")
+            if not isinstance(rec, dict) or rec.get("candidate_ref") != it["candidate_ref"]:
+                unverified_labels += 1
+                continue
             it["label"] = lbl
             it["annotation"] = annotation_payload(rec, lbl)
-    return {"experiment": EXPERIMENT, "version": 3, "assets": assets,
+            accepted_labels[it["id"]] = rec
+    return {"experiment": EXPERIMENT, "version": 4, "assets": assets,
             "control_seed": int(control_seed),
             "control_design": "stratified_bernoulli(size_bucket,topo)",
             "current_reports_dir": str(current_reports_dir) if current_reports_dir else None,
             "counts": {
                 "assets": len(assets),
+                "unverified_labels": unverified_labels,
                 "part_alerts": sum(1 for it in items if it["rule"].startswith("PART_")),
                 "buried_alerts": sum(1 for it in items if it["rule"] == "BURIED_SHEET"),
                 "self_intersect_alerts": sum(1 for it in items
@@ -754,7 +800,7 @@ def build_sheet(reports_dir, asset_root, labels=None, limit=0,
                 "report_mismatch_assets": sum(
                     1 for a in assets if a.get("report_consistent") is False),
             },
-            "label_summary": score_alert_items(items, labels) if labels else None}
+            "label_summary": score_alert_items(items, accepted_labels) if labels else None}
 
 
 def to_markdown(doc):
@@ -768,7 +814,7 @@ def to_markdown(doc):
                  c.get("control_parts", 0), c.get("si_report_disagreements", 0),
                  c.get("report_compared_assets", 0), c.get("report_mismatch_assets", 0)),
              "- 标注口径：`T` = 确认目标缺陷；`A` = 合理结构（规则误报）；`?` = 证据不足。"
-             "labels JSON 值可为字符串或对象：`{label, annotator, review_status, reviewed_at, evidence, basis}`。"
+             "请使用新截图模板填写标注，保留 `candidate_ref`；旧字符串仍可读取，但不直接计分。"
              "所有候选保留 `report_verdict`（旧报告）/`current_verdict`（当前基线）/`report_consistent`（不覆盖旧记录）。",
              "- CONTROL：固定种子 `%s`，按「面数档位 × 拓扑类型」分层 Bernoulli 随机抽查（空抽补抽并修正概率）；"
              "每层总体/抽中/抽样概率见 JSON `control_strata`。`estimated_missed_parts` 为 HT 估计（单位=分件），"
@@ -778,6 +824,9 @@ def to_markdown(doc):
              "- SELF_INTERSECT 为全量重跑后的深穿事件（无深穿资产列中档前 %d 条）；"
              "WELD_STUCK 仅对报告判 BLOCKED 的资产列 0.5mm 距离焊可合并的分件缝对。" % SI_MID_TOP,
              ""]
+    if c.get("unverified_labels"):
+        lines += ["- 版本未核验的旧标注：%d 条未计分。请用新截图模板复审。"
+                  % c["unverified_labels"], ""]
     if doc.get("label_summary"):
         lines += ["## 标注计分（按规则/统计单位分开）", "",
                   "| 规则 | 统计单位 | T | A | ? | 未标 | 精确率/分件漏检估计 |",

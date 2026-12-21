@@ -15,6 +15,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from diagnostics.experiment import whitebox_candidate_shots as shots  # noqa: E402
+from diagnostics.experiment import whitebox_label_sheet as ls  # noqa: E402
 from proc_io import run_capture  # noqa: E402
 
 
@@ -57,6 +58,10 @@ class WhiteboxCandidateShots(unittest.TestCase):
                     ],
                 }],
             }
+            asset = sheet["assets"][0]
+            asset["face_order"] = ls.extract_asset(obj, self_intersect=False)["face_order"]
+            for item in asset["items"]:
+                item["candidate_ref"] = ls.candidate_ref(asset["face_order"], item)
             sp = td / "sheet.json"
             sp.write_text(json.dumps(sheet, ensure_ascii=False), encoding="utf-8")
             out = td / "out"
@@ -75,6 +80,8 @@ class WhiteboxCandidateShots(unittest.TestCase):
             sid = key + "#SI#0-4"
             self.assertIn(sid, tpl)
             self.assertIsNone(tpl[sid]["label"])
+            self.assertEqual(tpl[sid]["candidate_ref"], asset["items"][0]["candidate_ref"])
+            self.assertEqual(manifest["candidates"][0]["face_order"], asset["face_order"])
             self.assertEqual(len(tpl[sid]["evidence"]), 2)
             for field in ("annotator", "review_status", "reviewed_at", "basis"):
                 self.assertIn(field, tpl[sid])
@@ -82,6 +89,54 @@ class WhiteboxCandidateShots(unittest.TestCase):
             idx = (out / "index.md").read_text(encoding="utf-8")
             self.assertIn(sid, idx)
             self.assertIn("local.png", idx)
+
+    def test_live_sheet_rejects_same_path_reordered_faces_and_legacy(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            obj = root / "asset.obj"
+            _write_two_tets(obj)
+            asset = ls.extract_asset(obj, self_intersect=False)
+            sp = root / "sheet.json"
+            out = root / "out"
+
+            def run():
+                sp.write_text(json.dumps({"assets": [asset]}), encoding="utf-8")
+                return shots.main(["--sheet", str(sp), "--out-dir", str(out),
+                                   "--limit", "1"])
+
+            self.assertEqual(run(), 0)
+            manifest = json.loads((out / "manifest.json").read_text())
+            candidate = manifest["candidates"][0]
+            saved = (out / candidate["local_png"]).read_bytes()
+            original = obj.read_text().splitlines()
+            obj.write_text("\n".join(original[:8] + original[8:][::-1]) + "\n")
+            self.assertEqual(run(), 1)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(manifest["rendered"], 0)
+            self.assertIn("source_mismatch", manifest["errors"][0]["error"])
+            self.assertEqual((out / candidate["local_png"]).read_bytes(), saved)
+            self.assertEqual(json.loads((out / "labels_template.json").read_text()), {})
+
+            obj.write_text("\n".join(original) + "\n")
+            proof = asset["face_order"].copy()
+            asset["face_order"]["indices_sha256"] = "0" * 64
+            self.assertEqual(run(), 1)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertIn("face_order_mismatch", manifest["errors"][0]["error"])
+
+            asset["face_order"] = proof
+            asset["items"][0]["part"] += 1
+            self.assertEqual(run(), 1)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertIn("candidate_ref_mismatch", manifest["errors"][0]["error"])
+
+            self.assertEqual(shots.main(["--sheet", str(sp), "--out-dir", str(out),
+                                         "--ids", "not-present"]), 2)
+            self.assertEqual(json.loads((out / "manifest.json").read_text())["rendered"], 0)
+            asset.pop("face_order")
+            self.assertEqual(run(), 1)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertIn("missing_source_proof", manifest["errors"][0]["error"])
 
     def test_select_items_filters_rule_and_ids(self):
         sheet = {"assets": [{"asset": "a.obj", "items": [

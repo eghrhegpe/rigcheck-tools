@@ -6,6 +6,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -126,6 +127,60 @@ class WhiteboxLabelSheet(unittest.TestCase):
             self.assertEqual(it["part_a"]["part"], it["parts"][0])
         ids = [it["id"] for it in a["items"]]
         self.assertEqual(len(ids), len(set(ids)))
+
+    def test_archived_faces_require_completed_same_source_and_order(self):
+        from tools.geometry import self_intersect
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "pair.obj"
+            _write_rotated_pair(src)
+            original = ls.extract_asset(src)
+            proof = original["face_order"]
+            row = {"code": "SELF_INTERSECT", "exec": "OK", "level": "BLOCKED",
+                   "face_order": proof, "evidence": [
+                       {"type": "TRANSVERSE", "face_a": 0, "face_b": 12, "pen_depth": .03}]}
+            rep = root / "pair_g1gate.json"
+
+            def fallback(checks):
+                rep.write_text(json.dumps({"checks": checks, "src_sha": proof["source_sha256"][:16]}))
+                with patch.object(self_intersect, "check_file", return_value={"status": "UNVERIFIED"}):
+                    asset = ls.extract_asset(src, rep)
+                return [i for i in asset["items"] if i["rule"] == "SELF_INTERSECT"]
+
+            self.assertEqual(len(fallback([row])), 1)
+            for bad in (dict(row, exec="SKIPPED"), dict(row, face_order=None),
+                        dict(row, face_order=dict(proof, indices_sha256="0" * 64))):
+                self.assertEqual(fallback([bad]), [])
+            self.assertEqual(fallback([row, row]), [])
+            src.write_text(src.read_text() + "# different source bytes\n")
+            self.assertEqual(fallback([row]), [])
+
+    def test_labels_only_score_when_candidate_reference_matches(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "one.obj"
+            _write_boxes(src, [(0.0, 0.0, 0.0)])
+            report = root / "old/v1/box_g1gate.json"
+            report.parent.mkdir(parents=True)
+            report.write_text(json.dumps({"file": src.name, "verdict": "PASS"}))
+
+            def build(labels=None):
+                return ls.build_sheet(root / "old", root, labels, self_intersect=False)
+
+            old = next(i for i in build()["assets"][0]["items"] if i["rule"] == "CONTROL")
+            record = {old["id"]: {"candidate_ref": old["candidate_ref"], "label": "T"}}
+            self.assertEqual(build(record)["label_summary"]["CONTROL"]["T"], 1)
+            self.assertEqual(build({old["id"]: "T"})["counts"]["unverified_labels"], 1)
+            lines = src.read_text().splitlines()
+            src.write_text("\n".join(lines[:8] + list(reversed(lines[8:]))) + "\n")
+            after = build(record)
+            new = next(i for i in after["assets"][0]["items"] if i["rule"] == "CONTROL")
+            self.assertEqual(old["id"], new["id"])
+            self.assertNotEqual(old["candidate_ref"], new["candidate_ref"])
+            self.assertEqual(after["counts"]["unverified_labels"], 1)
+            self.assertIsNone(new["label"])
+            self.assertIsNone(after["label_summary"]["CONTROL"]["estimated_missed_parts"])
 
     def test_weld_stuck_seam_pairs_and_far_control(self):
         with tempfile.TemporaryDirectory() as td:
