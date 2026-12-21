@@ -11,6 +11,7 @@
 | obsolete → ERROR | 依赖已永久消失，测试该删/迁/重写 |
 | print+return → ERROR | 伪 skip 在报告里是"通过"，比 skip 更隐蔽 |
 | 基线内不报 / 基线外必报 | 冻结只压存量，不放过新增 |
+| 存量债日落 | 基线冻结超过宽限（90 天）仍未还清 → ERROR，基线≠永久豁免 |
 | **改文案不解除告警** | `# noqa` 式豁免不能靠改字符串绕过 |
 """
 import contextlib
@@ -181,6 +182,30 @@ class Baseline(unittest.TestCase):
         self.assertIn("拒绝冻结", out.getvalue())
         self.assertFalse(out_path.exists())
 
+    def test_freeze_records_sunset_metadata(self):
+        from datetime import date
+        root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")\n'})
+        base = S.freeze(S.scan(root), Path(tempfile.mkdtemp()) / "b.json", today=date(2026, 12, 21))
+        self.assertEqual(base["__frozen__"], {"on": "2026-12-21", "grace_days": S.LEGACY_GRACE_DAYS})
+        self.assertEqual(S.baseline_due(base), date(2027, 3, 21))
+
+    def test_baseline_debt_sunsets_after_grace(self):
+        from datetime import date
+        root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")\n'})
+        rows = S.scan(root)
+        base = S.freeze(rows, Path(tempfile.mkdtemp()) / "b.json", today=date(2026, 12, 21))
+        # 宽限内：存量豁免
+        self.assertEqual(S.report(rows, base, today=date(2027, 3, 21)), ([], []))
+        # 宽限刚过 1 天：同一条债直接 ERROR，附到期日
+        errors, warns = S.report(rows, base, today=date(2027, 3, 22))
+        self.assertEqual(warns, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("宽限", errors[0])
+        self.assertIn("2027-03-21", errors[0])
+        # 老基线（无 __frozen__ meta）不误伤
+        legacy = {k: v for k, v in base.items() if not k.startswith("__")}
+        self.assertEqual(S.report(rows, legacy, today=date(2099, 1, 1)), ([], []))
+
     def test_rewording_does_not_clear_alert(self):
         """改 skip 文案不能让存量债"自动解除"——基线 key 含原因文本。"""
         root = _tree({"test_a.py": HEAD + '        self.skipTest("交付件不在盘")\n'})
@@ -207,6 +232,18 @@ class RealTreeDeadlineSimulation(unittest.TestCase):
         errs_today, warns_today = S.report(today_rows, S.load_baseline(root / "baselines" / "skip_audit_baseline.json"))
         self.assertEqual(errs_today, [])
         self.assertTrue(any("test_g1gate_howto.py" in w and "还剩 10 天" in w for w in warns_today), warns_today)
+
+    def test_2027_april_simulation_sunsets_frozen_legacy_debt(self):
+        """基线冻结的 30 条存量债（28 no-deadline + 2 obsolete）过了 90 天宽限必须全部拦红。"""
+        from datetime import date
+        root = Path(__file__).resolve().parent.parent
+        base = S.load_baseline(root / "baselines" / "skip_audit_baseline.json")
+        self.assertEqual(S.baseline_due(base), date(2027, 3, 21))
+        rows = S.scan(root, today=date(2027, 4, 1))
+        errors, _ = S.report(rows, base, today=date(2027, 4, 1))
+        sunset = [e for e in errors if "宽限" in e]
+        self.assertGreaterEqual(len(sunset), 30, errors)
+        self.assertTrue(any("test_area3d.py" in e for e in sunset), sunset)
 
 
 if __name__ == "__main__":

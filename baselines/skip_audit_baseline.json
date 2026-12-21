@@ -1,4 +1,8 @@
 {
+ "__frozen__": {
+  "grace_days": 90,
+  "on": "2026-12-21"
+ },
  "tests/test_area3d.py::真实件或存量 area JSON 缺盘（数据仓不随工具仓走）": 1,
  "tests/test_axis_guard.py::真 blend 不在本机": 1,
  "tests/test_b1probe_metrics.py::B1 v3 fixture not present": 1,
@@ -7,7 +11,7 @@
  "tests/test_deliver_whitelist.py::rigcheck-dist 无 asset.json": 1,
  "tests/test_deliver_whitelist.py::无 rigcheck-dist": 1,
  "tests/test_eyediag_core.py::没有 EYEDIAG_JSON，跳过真实读数 schema 校验": 1,
- "tests/test_facing_tripo.py::真 blend 不在本机": 1,
+ "tests/test_g1gate_glb.py::缺真实件 {…}": 1,
  "tests/test_ik_dual_side.py::快照不在盘：{…}（.work 已清）": 1,
  "tests/test_no_dup_tool_count.py::工具仓布局：没有 016": 1,
  "tests/test_obj_three_uv.py::真件不在盘（数据仓独立）": 1,
@@ -18,11 +22,9 @@
  "tests/test_regression.py::没有 defect_viewer/js/source_picker.js": 1,
  "tests/test_regression.py::缺 2K PBR 散图（料不进库；成品区只有 GLB）": 2,
  "tests/test_regression.py::缺 reports/legacy 的 GLB 侧报告（料不进库）": 1,
- "tests/test_regression.py::缺 vendor/three（前端依赖步才装）": 1,
  "tests/test_regression.py::缺账本 asset.json（料不进库）": 1,
  "tests/test_regression.py::账仓快照早于当前生产端；本地跑 run.py status . 后重跑即严查": 1,
  "tests/test_regression.py::账仓无 status.json": 1,
- "tests/test_g1gate_glb.py::缺真实件 {…}": 1,
  "tests/test_shell_bbox_match.py::夹具未入库（.{…} 只在本地 .work）：{…}": 1,
  "tests/test_vrm_humanoid.py::交付件不在盘": 1,
  "tests/test_vrm_humanoid.py::交付件不在盘：{…}": 1,

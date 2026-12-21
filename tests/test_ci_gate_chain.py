@@ -267,6 +267,31 @@ def main():
                 fails.append(f"{am.group(1)} 在 {prev[1]} 与 {wf_path.name}:{ln} 指向不同 SHA")
     if not pinned:
         fails.append("workflows 里没有任何 pinned action，解析逻辑可能失效")
+    # 供应链：依赖清单每条都必须有上界（或 == 精确锁），防上游大版本半夜打进 CI。
+    for req_name in ("requirements-ci.txt", "requirements-bpy.txt"):
+        rp = HERE / req_name
+        if not rp.is_file():
+            fails.append(f"缺少 {req_name}")
+            continue
+        for ln, line in enumerate(rp.read_text(encoding="utf-8").splitlines(), 1):
+            spec = line.split("#", 1)[0].strip()
+            if not spec or "==" in spec or "<" in spec:
+                continue
+            fails.append(f"{req_name}:{ln} 依赖既未精确锁也没有上界：{spec}")
+    # 供应链：three tarball 运行时从 npm 拉取，必须按入库 three.lock 校验 sha512。
+    three_lock = HERE / "infrastructure" / "ci" / "three.lock"
+    tv_path = HERE / "defect_viewer" / "THREE_VERSION"
+    if not three_lock.is_file():
+        fails.append("缺少 infrastructure/ci/three.lock（three tarball 完整性锁）")
+    elif tv_path.is_file():
+        fields = three_lock.read_text(encoding="utf-8").strip().split()
+        if len(fields) != 2 or not re.fullmatch(r"[0-9a-f]{128}", fields[1]):
+            fails.append("three.lock 格式应为 `<version> <128位小写sha512>` 单行")
+        elif fields[0] != tv_path.read_text(encoding="utf-8").strip():
+            fails.append(f"three.lock 版本 {fields[0]} 与 THREE_VERSION "
+                         f"{tv_path.read_text(encoding='utf-8').strip()} 漂移")
+    if "three.lock" not in text or "sha512sum -c" not in text:
+        fails.append("ci.yml 的 three 依赖步骤未按 three.lock 校验 sha512")
     if fails:
         print("FAIL %d" % len(fails))
         for f in fails:

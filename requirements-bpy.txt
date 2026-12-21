@@ -7,4 +7,4 @@
 #   test_foot_rigid 要 <blend> 参数（rc=2 SKIP，设计如此）
 #   test_bone_inside 卡在契约分叉（073f0cd 换了实现），与 bpy 无关
 bpy==5.3.1
-pillow>=10
+pillow>=10,<13

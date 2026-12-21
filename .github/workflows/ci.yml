@@ -153,10 +153,19 @@ jobs:
       - &three_deps
         name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
         run: |
+          set -euo pipefail
           THREE_VERSION=$(cat main/_rigcheck/defect_viewer/THREE_VERSION | tr -d '[:space:]')
+          read -r LOCK_VERSION LOCK_SHA512 < main/_rigcheck/infrastructure/ci/three.lock
+          if [ "$LOCK_VERSION" != "$THREE_VERSION" ]; then
+            echo "::error::three 版本漂移：THREE_VERSION=$THREE_VERSION，three.lock=$LOCK_VERSION；同步两处后再跑"
+            exit 1
+          fi
           echo "three@$THREE_VERSION"
           mkdir -p /tmp/three main/_rigcheck/defect_viewer/vendor
-          cd /tmp/three && npm pack "three@$THREE_VERSION" --silent && tar -xzf "three-$THREE_VERSION.tgz"
+          cd /tmp/three && npm pack "three@$THREE_VERSION" --silent
+          # 运行时从 npm 拉取不可省，但内容必须与入库锁文件逐字节一致（防同版本重发/镜像劫持）
+          printf '%s  %s\n' "$LOCK_SHA512" "three-$THREE_VERSION.tgz" | sha512sum -c --strict -
+          tar -xzf "three-$THREE_VERSION.tgz"
           cp package/build/three.module.js "$GITHUB_WORKSPACE/main/_rigcheck/defect_viewer/vendor/"
           # r170 起拆包出 three.core.js；旧版没有这个文件时跳过，保持向后兼容
           if [ -f package/build/three.core.js ]; then

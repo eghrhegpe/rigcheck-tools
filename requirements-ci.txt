@@ -1,30 +1,32 @@
 # CI / 换机跑「真浏览器」闸门的最小依赖（12-05）。
 # 为什么单列一份：cdp_harness 在 import 阶段就 sys.exit("需要 websockets")，
 # 而仓里此前没有任何依赖声明——新机器 clone 完第一件事是猜装什么。
-# 只锁大版本：websockets 12–15 的 connect(max_size=None) 语义一致。
+# 12-21 起每条直接依赖都写上界（防上游大版本破坏性变更半夜打进 CI）；
+# 上界取当前实测主版本的下一个主版本，升级时改这里并跑一遍 CI。
+# websockets 12–15 的 connect(max_size=None) 语义一致。
 websockets>=12,<16
 # test_regression 的 UV 面积用例直接 import numpy（run #5 实测：runner 上缺就从
 # 「157/157 OK」变成 ERROR）。Blender 侧工具自带 numpy，这份只管 CI/裸机跑测试。
 # 不锁 <2：bpy 的 wheel 要 numpy 2，锁了会在 bpy job 里冲突（12-12 实测装不上）。
 # numpy 2 暴露的「(N,2) 当三维向量叉乘」是代码问题，去改代码，不拿版本盖。
-numpy>=1.24
+numpy>=1.24,<3
 # uv_area_budget 在 import 期就 `from PIL import Image, ImageDraw, ImageFont`
 # （同一条用例连带拉起来的，run #5 修完 numpy 才露头）。
-pillow>=10
+pillow>=10,<13
 # vrt_report.make_panel 的族页拼版直接用 matplotlib（模块级局部 import，
 # 缺了会在画版时 NameError/ModuleNotFoundError；12-11 实测本机 3.11.0 通过）。
-matplotlib>=3.8
+matplotlib>=3.8,<4
 # 12-11 首次在 CI 跑 testrun 全域露头：test_obj_parser_shared 直接 import trimesh
 # （模块级，缺了是 ERROR 不是 FAIL）。纯 Python 包，装上比让它常红便宜。
-trimesh>=4
-scipy>=1.10        # b1probe_metrics/repack/atlas 的 KD 树与重采样（CI 12-12 首次全跑：3 件 ERROR）
-xatlas>=0.0.9      # test_xatlas_pack 模块级 import（12-12 CI：ModuleNotFoundError）
-pyyaml>=6          # test_shot_shadow / test_shot_contract import yaml（12-12 CI：同上）
+trimesh>=4,<6
+scipy>=1.10,<2     # b1probe_metrics/repack/atlas 的 KD 树与重采样（CI 12-12 首次全跑：3 件 ERROR）
+xatlas>=0.0.9,<1   # test_xatlas_pack 模块级 import（12-12 CI：ModuleNotFoundError）
+pyyaml>=6,<7       # test_shot_shadow / test_shot_contract import yaml（12-12 CI：同上）
 # trimesh.proximity 的最近点查询要 rtree（12-13 CI 实测：test_proximity 唯一 FAIL，
 # ModuleNotFoundError: No module named 'rtree'；本机装过所以从来没露头）。
-rtree>=1.0
+rtree>=1.0,<2
 
 # devcheck 校验本文件的版本范围，不向运行时派发临时安装。
-packaging>=23
+packaging>=23,<27
 
 flake8>=7,<8  # family-health 的 F821 负控在 CI 必须实跑。

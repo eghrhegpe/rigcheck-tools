@@ -24,6 +24,8 @@ print+return"性质完全不同。前者是环境边界，后者是**报告里�
 
 期限不可被基线洗白（2026-12-21）：基线只豁免「无期限/未分类/obsolete/伪 skip」的存量，
 **过期项永远直接 ERROR**（当年被冻结的债到期也必须拦红）；`--freeze` 遇到过期项拒绝写基线。
+存量债也有日落（2026-12-21）：基线记录冻结日 `__frozen__`，冻结超过 LEGACY_GRACE_DAYS 天仍未
+还清（补 skip-until / 删测 / 归类）的条目直接 ERROR，基线不再等于永久豁免。
 """
 from __future__ import annotations
 # path bootstrap: repo root + script dir (moved into tools/gate)
@@ -45,7 +47,7 @@ import argparse
 import ast
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 HERE = TOOL_REPO_ROOT
@@ -60,6 +62,8 @@ ENV_RX = re.compile(
 OBSOLETE_RX = re.compile(r"已清|已迁走|永久|不再存在|已删除|已退役")
 UNTIL_RX = re.compile(r"skip-until\s*:\s*(\d{4}-\d{2}-\d{2})")
 EXPIRING_DAYS = 14       # 临期预警窗口：到期前两周开始提醒
+LEGACY_GRACE_DAYS = 90   # 基线冻结存量债的日落宽限：冻结后 90 天内必须还清
+META_KEY = "__frozen__"  # 基线 meta：{"on": 冻结日, "grace_days": 宽限天数}
 
 
 def _text_of(node) -> str:
@@ -185,8 +189,8 @@ def load_baseline(path: Path | None = None) -> dict:
         return {}
 
 
-def freeze(rows, path: Path | None = None) -> dict:
-    """把当前非 ok 项按 (file, reason) 计数冻结。
+def freeze(rows, path: Path | None = None, today: date | None = None) -> dict:
+    """把当前非 ok 项按 (file, reason) 计数冻结，并写入冻结日与日落宽限。
 
     存在过期项时拒绝冻结（抛 ValueError）：把已过期的债写进基线等于永久洗白。
     """
@@ -195,7 +199,8 @@ def freeze(rows, path: Path | None = None) -> dict:
         sample = "；".join(f"{r['file']}:{r['line']}（期限 {r['deadline']}）"
                            for r in expired[:5])
         raise ValueError(f"有 {len(expired)} 条 skip 已过期，先处理或续期再冻结基线：{sample}")
-    base: dict = {}
+    frozen_on = (today or date.today()).isoformat()
+    base: dict = {META_KEY: {"on": frozen_on, "grace_days": LEGACY_GRACE_DAYS}}
     for r in rows:
         if r["verdict"] == "ok":
             continue
@@ -206,14 +211,29 @@ def freeze(rows, path: Path | None = None) -> dict:
     return base
 
 
-def report(rows, base: dict | None = None) -> tuple:
+def baseline_due(base: dict):
+    """→ 基线冻结债的日落日期（date）或 None（老基线无 meta）。"""
+    meta = base.get(META_KEY) if isinstance(base, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    try:
+        grace = int(meta.get("grace_days") or LEGACY_GRACE_DAYS)
+        return date.fromisoformat(str(meta.get("on"))) + timedelta(days=grace)
+    except (TypeError, ValueError):
+        return None
+
+
+def report(rows, base: dict | None = None, today: date | None = None) -> tuple:
     """→ (errors, warnings)。
 
     - expired：过期 forever 直接 ERROR，不看基线（基线的 freeze 也拒绝收录过期项）；
-    - 其余非 ok：基线内的存量不报红，只报新增；
+    - 其余非 ok：基线内的存量不报红，只报新增；但基线冻结债超过日落宽限（默认 90 天）
+      仍未还清 → ERROR（基线不是永久豁免）；
     - ok 但带期限且落在临期窗口：WARNING，提醒续期或删测。
     """
     base = base or {}
+    today = today or date.today()
+    due = baseline_due(base)
     errors, warns = [], []
     seen: dict = {}
     for r in rows:
@@ -238,6 +258,9 @@ def report(rows, base: dict | None = None) -> tuple:
         k = f"{r['file']}::{r['reason'][:60]}"
         seen[k] = seen.get(k, 0) + 1
         if seen[k] <= int(base.get(k, 0)):
+            if due is not None and today > due:
+                errors.append(msg + f"  ← 基线冻结宽限已于 {due.isoformat()} 到期，仍未还清"
+                                    f"（补 `# skip-until:` 期限 / 删测 / 归类）")
             continue        # 基线内：存量债，不拦新增
         errors.append(msg)
     return errors, warns
