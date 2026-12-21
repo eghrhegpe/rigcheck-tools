@@ -168,6 +168,27 @@ def test_verdict_unbound_fails():
 
 
 
+def test_resolve_pose_bone_falls_back_without_def_prefix():
+    """同一姿态表覆盖 Rigify RIG / DEF-only / Metarig / 普通 Rig，不再要求 DEF- 前缀。"""
+    class _Arm:
+        def __init__(self, names):
+            self.pose = type("P", (), {"bones": {n: object() for n in names}})()
+    control = ("f_pinky.03.R", "hand_fk.R", "upper_arm_fk.R",
+               "spine_fk.002", "neck", "thigh_fk.L")
+    rig = _Arm(control + ("hand.R",))
+    assert [b.resolve_pose_bone(rig, n) for n in control] == list(control)
+    def_only = _Arm(("DEF-f_pinky.03.R", "DEF-hand.R", "DEF-upper_arm.R",
+                     "DEF-spine.003", "DEF-spine.006", "DEF-thigh.L"))
+    assert [b.resolve_pose_bone(def_only, n) for n in control] == [
+        "DEF-f_pinky.03.R", "DEF-hand.R", "DEF-upper_arm.R",
+        "DEF-spine.003", "DEF-spine.006", "DEF-thigh.L"]
+    meta = _Arm(("f_pinky.03.R", "hand.R", "upper_arm.R",
+                 "spine.003", "spine.006", "thigh.L"))
+    assert [b.resolve_pose_bone(meta, n) for n in control] == [
+        "f_pinky.03.R", "hand.R", "upper_arm.R", "spine.003", "spine.006", "thigh.L"]
+    assert b.resolve_pose_bone(_Arm(()), "neck") is None
+
+
 def test_verdict_other_armature_is_not_silently_ignored():
     bad, _ = b.verdict(_st(), [], _worst(), None, {"near": []}, A,
                        other={"A2": ["hat"]})

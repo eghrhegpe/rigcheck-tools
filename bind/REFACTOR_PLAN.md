@@ -314,3 +314,28 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 xvfb-run -a python3 -m unittest \
 env -u PYTHONPATH python3 -m pytest -q tests/test_anim_action_contract.py
 python3 toollint.py --tier fast
 ```
+
+
+## 2026-12-21 真实 Rigify RIG + Metarig 混合资产审计与姿态名 fallback（真实 Blender 回归）
+
+- 新增真实 Rigify 混合夹具 `fixtures/make_rigify_mixed_fixture.py`（Blender 5.2 内置 Rigify 插件真实生成，非手写伪命名）：
+  - 同一 `.blend` 含 `Metarig`（159 骨默认 human metarig）与 Rigify 实际生成的 `RIG-Metarig`（706 骨：控制骨 + DEF 骨 + ORG/MCH + 384 根带约束骨 + 4 个 IK_FK 属性），并保留 Rigify 生成的 `WGTS_Metarig` 控件集合与 `RIG-Metarig_ui.py` 文本。
+  - 两套骨架各绑定 8 件资产网格（7 件基础件 + `finger_R`：RIG 绑 `DEF-f_pinky.03.R`，Metarig 绑 `f_pinky.03.R`）；原始网格绑 RIG 的 DEF 骨，复制网格去掉 `DEF-` 前缀绑 Metarig，确保 6 项 audit 姿态全部真实驱动肉。
+  - RIG 保留真实 active 分层 Action `rigify_wave`（4 根控制骨四元数关键帧，槽 `OBRIG-Metarig`，场景帧 9）；Metarig 无 Action，但设非默认欧拉/四元数姿态（`spine.003` XYZ、`thigh.L` QUATERNION）。
+- 新增真实 Blender 探针与回归 `tests/rigify_mixed_probe.py` + `tests/test_rigify_mixed_blender.py`：
+  - `resolve_pose_bone` 解析链补齐：控制名精确命中 → `DEF-` 变形骨（Rigify RIG / DEF-only 导出件）→ 去 `DEF-` 原始名（Metarig / 普通 Rig 的 `hand.R`、`spine.006` 等）。修复前 `--arm Metarig` 5/6 姿态被静默 skip，仅靠 `f_pinky.03.R` 一项就给 OK；修复后 6/6 全测。
+  - `RIG-Metarig` → `Metarig` → `RIG-Metarig` 交替审计；两套骨架各做中途异常注入（`audit_hair` 抛错前改姿态）并恢复后重跑；正常审计 RIG 3 次 / Metarig 3 次读数摘要各自完全一致。
+  - 每次比较两套骨架完整状态：全部骨 `rotation_mode` / `matrix_basis` / 求值世界矩阵、约束静音、`IK_FK`、active Action/Slot/F-Curve 签名、场景帧与活动对象、bpy.data 对象/文本/集合清单；审计后跨帧回刷（1→17→9）再比基线；RIG 706 骨与 Metarig 159 骨全部一致，无辅助对象/UI 文本/集合增减。
+  - 显式 `--arm` 作用域隔离：每次仅审计目标骨架的 8 件网格，`other_armatures` 精确列出另一骨架的 8 件且不阻断判词；两套骨架 6 项 xtalk / stretch 全量执行、`pose_noop=[]`、无 `AUDIT skipped`，判词 `OK`。
+- 生产代码只改 `bind/bind_audit.py::resolve_pose_bone` 的 fallback 链（不动 `core/pose_state.py` API，不改 G1–G10 阈值/判词）；`tests/test_bind_audit.py` 增补纯逻辑解析契约测试。
+- 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS`（现 20 项）。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_archgov
+env -u PYTHONPATH RIGCHECK_BLENDER=/home/user/dev/AI-3d-model-library/.rigcheck-runtime/blender-5.2.5-linux-x64/blender \\
+  xvfb-run -a python3 -W ignore infrastructure/ci/testrun.py \\
+  --single tests/test_rigify_mixed_blender.py --json /tmp/rigify_mixed.json
+env -u PYTHONPATH python3 -m pytest -q tests/test_bind_audit.py
+python3 toollint.py --tier fast
+```

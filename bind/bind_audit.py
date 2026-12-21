@@ -120,11 +120,24 @@ DEF_FALLBACK = {
 
 
 def resolve_pose_bone(arm, bone):
-    """姿态表里的名字 → 这套骨架上真的存在的骨；两边都没有返回 None。"""
+    """姿态表里的名字 → 这套骨架上真的存在的骨；两边都没有返回 None。
+
+    解析链：控制名精确命中 → `DEF-` 变形骨（Rigify RIG / DEF-only 导出件）→
+    去掉 `DEF-` 前缀的原始名（Metarig / 普通 Rig 的 `hand.R`、`spine.006` 等）。
+    最后一级让同一套姿态表不再绑定 Rigify 前缀命名。
+    """
     if bone in arm.pose.bones:
         return bone
     alt = DEF_FALLBACK.get(bone)
-    return alt if alt and alt in arm.pose.bones else None
+    if not alt:
+        return None
+    if alt in arm.pose.bones:
+        return alt
+    if alt.startswith("DEF-"):
+        raw = alt[4:]
+        if raw in arm.pose.bones:
+            return raw
+    return None
 
 
 def _clear(arm, modes=None):
