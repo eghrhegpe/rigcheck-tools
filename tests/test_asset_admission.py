@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from tools.viewer import asset_admission as aa
+from tools.viewer.evidence_identity import evidence_roles
 
 HASH_A = "a" * 64
 HASH_B = "b" * 64
@@ -142,6 +143,25 @@ class TestAssetAdmission(unittest.TestCase):
         doc = self._run()
         self.assertTrue(doc["ready_to_register"], doc["blocking"])
         self.assertTrue(doc["source_path"].endswith("other.blend"))
+
+    def test_evidence_roles_shared_policy_handles_malformed(self):
+        roles = evidence_roles(None)
+        self.assertEqual(roles["formal_verdict"], "")
+        self.assertFalse(roles["formal_is_authority"])
+        self.assertFalse(roles["shadow_observation_only"])
+        self.assertFalse(roles["shadow_never_changes_formal"])
+        good = evidence_roles({
+            "formal": {"verdict": "OK", "is_formal_authority": True},
+            "shadow": {"verdict_shadow": "WARN", "observation_only": True},
+            "isolation": {"shadow_never_changes_formal_verdict": True},
+        })
+        self.assertEqual(good["formal_verdict"], "OK")
+        self.assertEqual(good["shadow_verdict"], "WARN")
+        self.assertTrue(good["formal_is_authority"] and good["shadow_observation_only"]
+                        and good["shadow_never_changes_formal"])
+        bad = evidence_roles({"formal": [], "shadow": "x", "isolation": 3})
+        self.assertEqual(bad["formal_verdict"], "")
+        self.assertFalse(bad["shadow_enabled"])
 
     def test_missing_asset_json_blocks(self):
         doc = self._run(asset_json=os.path.join(self.tmp.name, "missing.json"))

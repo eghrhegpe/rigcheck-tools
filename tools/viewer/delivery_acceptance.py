@@ -33,23 +33,21 @@ from proc_io import read_json_dict  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 from tools.viewer import evidence_chain_audit as eca  # noqa: E402
 from tools.viewer import evidence_sha_closure as esc  # noqa: E402
-from tools.viewer.evidence_identity import source_tracked_in_git  # noqa: E402
+from tools.viewer.evidence_identity import evidence_roles, source_tracked_in_git  # noqa: E402
 
 
 def verdict_binding(evidence, closure_row):
     """把正式判词绑定到具体源件 SHA/几何/报告版本，并保留 shadow 仅观察的隔离声明。"""
     evidence = evidence if isinstance(evidence, dict) else {}
-    formal = evidence.get("formal") or {}
-    shadow = evidence.get("shadow") or {}
-    iso = evidence.get("isolation") or {}
+    roles = evidence_roles(evidence)
     asset = evidence.get("asset") or {}
     ver = asset.get("version") or {}
     checks = closure_row.get("checks") or {}
-    formal_verdict = str(formal.get("verdict") or "")
-    shadow_verdict = str(shadow.get("verdict_shadow") or "")
-    formal_authority = formal.get("is_formal_authority") is True
-    shadow_observation_only = shadow.get("observation_only") is True
-    isolated = iso.get("shadow_never_changes_formal_verdict") is True
+    formal_verdict = roles["formal_verdict"]
+    shadow_verdict = roles["shadow_verdict"]
+    formal_authority = roles["formal_is_authority"]
+    shadow_observation_only = roles["shadow_observation_only"]
+    isolated = roles["shadow_never_changes_formal"]
     source_bound = bool(checks.get("source_sha256_matches_evidence")
                         and checks.get("defect_sha256_matches_evidence")
                         and checks.get("evidence_sha256_full"))

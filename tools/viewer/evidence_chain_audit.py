@@ -21,6 +21,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from core.evidence_version import version_issue, version_kind  # noqa: E402
 from paths_hash import sha256_file  # noqa: E402
+from tools.viewer.evidence_identity import evidence_roles  # noqa: E402
 from rigcheck_util import write_json  # noqa: E402
 
 
@@ -31,10 +32,10 @@ def classify_pose_evidence(ev):
     reasons = []
     if ev.get("schema") != "pose_evidence_v1":
         return "missing", ["schema_mismatch"]
-    formal = ev.get("formal") or {}
-    if not isinstance(formal, dict) or not formal.get("verdict"):
+    roles = evidence_roles(ev)
+    if not roles["formal_verdict"]:
         return "partial", ["formal_verdict_missing"]
-    if formal.get("is_formal_authority") is not True:
+    if not roles["formal_is_authority"]:
         reasons.append("formal_not_authority")
     asset = ev.get("asset") or {}
     if not asset.get("id"):
@@ -42,14 +43,12 @@ def classify_pose_evidence(ev):
     issue = version_issue(asset.get("version"))
     if issue:
         reasons.append("source_version_" + issue)
-    shadow = ev.get("shadow")
-    if not isinstance(shadow, dict) or shadow.get("observation_only") is not True:
+    if not roles["shadow_observation_only"]:
         reasons.append("shadow_missing_or_not_observation_only")
     loc = ev.get("localization")
     if not isinstance(loc, list) or not loc:
         reasons.append("localization_missing")
-    iso = ev.get("isolation") or {}
-    if iso.get("shadow_never_changes_formal_verdict") is not True:
+    if not roles["shadow_never_changes_formal"]:
         reasons.append("isolation_missing")
     return ("partial" if reasons else "complete"), reasons
 

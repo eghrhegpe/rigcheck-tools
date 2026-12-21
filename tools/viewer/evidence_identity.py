@@ -83,3 +83,28 @@ def resolve_registered_source(rel_blend, library_root):
     first = cands[0]
     inside = not os.path.relpath(first, root).startswith(".." + os.sep)
     return first, inside
+
+def evidence_roles(evidence):
+    """统一读取正式判词、影子判词与隔离声明，避免各工具各写一套真假判断。"""
+    evidence = evidence if isinstance(evidence, dict) else {}
+    formal = evidence.get("formal") or {}
+    shadow = evidence.get("shadow") or {}
+    iso = evidence.get("isolation") or {}
+    if not isinstance(formal, dict):
+        formal = {}
+    if not isinstance(shadow, dict):
+        shadow = {}
+    if not isinstance(iso, dict):
+        iso = {}
+    return {
+        "formal": formal,
+        "shadow": shadow,
+        "isolation": iso,
+        "formal_verdict": str(formal.get("verdict") or ""),
+        "formal_is_authority": formal.get("is_formal_authority") is True,
+        "shadow_verdict": str(shadow.get("verdict_shadow") or ""),
+        "shadow_enabled": shadow.get("enabled") is True,
+        "shadow_observation_only": shadow.get("observation_only") is True,
+        "shadow_never_changes_formal": iso.get("shadow_never_changes_formal_verdict") is True,
+    }
+
