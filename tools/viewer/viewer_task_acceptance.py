@@ -662,6 +662,95 @@ async def task_rapid_asset_switch(viewer, data_file, shots: Path):
     return await _page(viewer, url, run)
 
 
+async def task_rapid_variant_switch_late_response(viewer, shots: Path):
+    name = "rapid_variant_switch_late_response"
+    url = viewer.url("small")
+
+    async def run(cdp):
+        await _wait_mark(cdp, "variantPainted")
+        await asyncio.sleep(0.15)
+        before = await _obs(cdp)
+        picks = before.get("picks") or []
+        active = next((p.get("name") for p in picks if p.get("on") and p.get("name")), "")
+        target = next((p.get("name") for p in picks if not p.get("on") and p.get("name")), "")
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        if not active or not target:
+            marks = await _marks(cdp)
+            return _rec(name, False, ["目标版本响应比回切更晚到达时不得覆盖当前舞台"],
+                        None, None, before, marks, [str(shot_before)],
+                        {"two_variants_listed": False})
+        old_stem = active.split("/")[-1].rsplit(".", 1)[0]
+        new_stem = target.split("/")[-1].rsplit(".", 1)[0]
+        await cdp.ev("""(() => {
+          const M = window.__acceptMarks;
+          M.late = {req: 0, resolved: 0, delays: []};
+          if (!window.__origFetchForLateTest) {
+            window.__origFetchForLateTest = window.fetch.bind(window);
+            window.fetch = async (input, init) => {
+              const u = String((input && input.url) || input || '');
+              if (!u.includes('/api/obj-three')) return window.__origFetchForLateTest(input, init);
+              const n = ++M.late.req;
+              const delay = n === 1 ? 1500 : 100;
+              M.late.delays.push(delay);
+              const clean = init ? Object.assign({}, init) : {};
+              delete clean.signal;
+              const r = await window.__origFetchForLateTest(input, clean);
+              await new Promise(res => setTimeout(res, delay));
+              M.late.resolved++;
+              return r;
+            };
+          }
+        })()""", await_promise=False, on_error="dict")
+        clicked1 = await _click_variant_chip(cdp, target)
+        req_seen = await cdp.wait("!!(window.__acceptMarks.late && window.__acceptMarks.late.req >= 1)", 3)
+        clicked2 = await _click_variant_chip(cdp, active)
+        back_ok = await cdp.wait(
+            "!!(window.__V && window.__V.stageState && window.__V.stageState().state === 'READY'"
+            " && window.__V.stageState().version_id === " + json.dumps(active) + ""
+            " && window.__V.counts && window.__V.counts().meshVisible === true"
+            " && (window.__V.counts().verts || 0) > 0)", 6)
+        mid = await _obs(cdp)
+        mid_late = await vb._eval_json(cdp, "window.__acceptMarks.late || null") or {}
+        shot_mid = shots / f"{name}_back_before_late.png"
+        await cdp.shot(str(shot_mid))
+        landed = await cdp.wait("!!(window.__acceptMarks.late && window.__acceptMarks.late.resolved >= 1)", 6)
+        await asyncio.sleep(0.35)
+        after = await _obs(cdp)
+        marks = await _marks(cdp)
+        late = await vb._eval_json(cdp, "window.__acceptMarks.late || null") or {}
+        shot_after = shots / f"{name}_after_late.png"
+        await cdp.shot(str(shot_after))
+        st_mid = mid.get("stageState") or {}
+        st_after = after.get("stageState") or {}
+        duration = None
+        checks = {
+            "two_variants_listed": bool(active) and bool(target),
+            "target_request_started": bool(clicked1) and bool(req_seen) and (late.get("req") or 0) >= 1,
+            "late_delay_injected": bool(late.get("delays")) and late["delays"][0] >= 1000,
+            "back_clicked": bool(clicked2),
+            "back_ready_before_late": bool(back_ok) and (mid_late.get("resolved") or 0) == 0
+                and st_mid.get("state") == "READY" and st_mid.get("version_id") == active,
+            "mid_shows_active_version": mid.get("meshVisible") is True and (mid.get("verts") or 0) > 0
+                and old_stem in mid.get("v3dSummary", ""),
+            "late_response_landed": bool(landed) and (late.get("resolved") or 0) >= 1,
+            "final_identity_unchanged": st_after.get("state") == "READY"
+                and st_after.get("version_id") == active and st_after.get("error") is None,
+            "final_mesh_unchanged": after.get("meshVisible") is True
+                and (after.get("verts") or 0) == (mid.get("verts") or 0)
+                and old_stem in after.get("v3dSummary", "") and new_stem not in after.get("v3dSummary", ""),
+            "final_target_not_leaked": all(p.get("name") == active for p in after.get("picks") or [] if p.get("on")),
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return {**_rec(name, ok, ["向目标版本注入延迟响应并立即回切原版本",
+                                  "等待延迟响应真正到达，确认身份/画面/读数仍停留在原版本"],
+                       duration, duration, after, marks,
+                       [str(shot_before), str(shot_mid), str(shot_after)], checks),
+                "before": before, "mid": mid, "late": late, "after": after}
+
+    return await _page(viewer, url, run)
+
+
 async def task_switch_variant(viewer, shots: Path):
     name = "switch_variant"
     url = viewer.url("small")
@@ -1089,6 +1178,8 @@ async def run_acceptance(models, repo: Path, shots_dir: Path, g1gate_json: str =
                 ("locate_pose_evidence", lambda: task_locate_pose_evidence(viewer, shots_dir)),
                 ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
                 ("switch_variant", lambda: task_switch_variant(viewer, shots_dir)),
+                ("rapid_variant_switch_late_response",
+                 lambda: task_rapid_variant_switch_late_response(viewer, shots_dir)),
                 ("stage_load_failure_retry", lambda: task_stage_load_failure_retry(viewer, shots_dir)),
                 ("rapid_asset_switch", lambda: task_rapid_asset_switch(viewer, data_file, shots_dir)),
                 ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),
