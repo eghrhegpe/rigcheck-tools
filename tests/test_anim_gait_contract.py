@@ -10,7 +10,10 @@ HERE = Path(__file__).resolve().parent.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from anim.anim_ik_math import (GAIT_SPECS, ankle_target, derive_pole, solve_knee,  # noqa: E402
+from anim.anim_ik_math import (GAIT_DUAL_GROUND_TOL_M, GAIT_GROUND_TOL_M,  # noqa: E402
+                               GAIT_KNEE_FORWARD_MIN_MM, GAIT_MAX_EDGE_RATIO,
+                               GAIT_SKIRT_TORSO_MAX, GAIT_SLIDE_TOL_MM, GAIT_SPECS,
+                               ankle_target, derive_pole, solve_knee,
                                evaluate_gait_verdict)
 
 
@@ -110,6 +113,30 @@ def test_gait_verdict_rejects_injected_defects():
         "run", skirt_log=[(0, 0, 80)], max_edge_ratio=1.082, knee_forward_min_mm=10.0)
 
 
+def test_gait_verdict_exact_thresholds_pass_and_just_over_reject():
+    """边界：恰好压线必须通过（不可提前误报），刚越线必须拒判（不可漏报）。"""
+    on = dict(sole_max_m=GAIT_GROUND_TOL_M, sole_dual_max_m=GAIT_DUAL_GROUND_TOL_M,
+              slide_max_m=GAIT_SLIDE_TOL_MM / 1000.0,
+              skirt_log=[(0, 0, GAIT_SKIRT_TORSO_MAX), (12, 0, GAIT_SKIRT_TORSO_MAX)],
+              base_pt=GAIT_SKIRT_TORSO_MAX, knee_forward_min_mm=GAIT_KNEE_FORWARD_MIN_MM,
+              max_edge_ratio=GAIT_MAX_EDGE_RATIO)
+    ok, reasons = evaluate_gait_verdict("walk", **on)
+    assert ok and reasons == [], reasons
+
+    just_over = [
+        ("sole_max_m", GAIT_GROUND_TOL_M + 1e-6, "sole_max_mm"),
+        ("sole_dual_max_m", GAIT_DUAL_GROUND_TOL_M + 1e-6, "sole_dual_mm"),
+        ("slide_max_m", (GAIT_SLIDE_TOL_MM + 0.01) / 1000.0, "slide_mm"),
+        ("knee_forward_min_mm", GAIT_KNEE_FORWARD_MIN_MM - 0.01, "knee_forward_min_mm"),
+        ("max_edge_ratio", GAIT_MAX_EDGE_RATIO + 1e-4, "max_edge_ratio"),
+    ]
+    for key, value, token in just_over:
+        args = dict(on)
+        args[key] = value
+        good, why = evaluate_gait_verdict("walk", **args)
+        assert not good and len(why) == 1 and token in why[0], (key, why)
+
+
 def test_probe_nonla_delegates_to_standard_probe():
     src = (HERE / "anim/anim_probe_nonla.py").read_text(encoding="utf-8")
     assert "from anim_probe import main as probe_main" in src
@@ -122,6 +149,7 @@ CASES = [("两骨长度与 pole 侧", test_two_bone_lengths_and_pole_side),
          ("walk/run 参数与报告名分离", test_gait_specs_report_names_separate),
          ("入口薄壳与 run 报告修复", test_walk_run_are_thin_entrypoints_and_no_report_copy_bug),
          ("步态判据拒绝注入缺陷", test_gait_verdict_rejects_injected_defects),
+         ("步态判据阈值压线通过/越线拒判", test_gait_verdict_exact_thresholds_pass_and_just_over_reject),
          ("旧探针委托标准实现", test_probe_nonla_delegates_to_standard_probe)]
 
 

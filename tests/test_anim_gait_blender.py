@@ -221,5 +221,38 @@ class TestAnimGaitBlenderBaseline(unittest.TestCase):
             self.assertLessEqual(d["max_edge_ratio"], 1.5)
 
 
+    def test_reverse_knee_threshold_boundary_4mm_pass_6mm_fail(self):
+        """阈值边界：反关节后偏 4mm(<5mm 线) 正常通过，6mm(>5mm) 仅膝项拒判。"""
+        with tempfile.TemporaryDirectory() as td:
+            for mm, expect_pass in ((4, True), (6, False)):
+                glb = os.path.join(td, "rev%d.glb" % mm)
+                gen = self._run(MAKE, "--out", glb, "--fault", "reverse_knee",
+                                "--reverse-knee-mm", str(mm))
+                self.assertEqual(gen.returncode, 0, (gen.stdout + gen.stderr)[-2000:])
+                out_glb = os.path.join(td, "walk%d.glb" % mm)
+                outdir = os.path.join(td, "out%d" % mm)
+                r = self._run(ROOT / "anim" / "anim_ik_walk.py", glb, out_glb,
+                              "--out", outdir, "--edge-metric")
+                log = (r.stdout or "") + "\n" + (r.stderr or "")
+                d = json.loads((Path(outdir) / "walk_ik.json").read_text(encoding="utf-8"))
+                self.assertAlmostEqual(d["knee_forward_min_mm"], -float(mm), places=1)
+                self.assertLessEqual(d["sole_max_mm"], 2.0)
+                self.assertLessEqual(d["sole_dual_max_mm"], 12.0)
+                self.assertLessEqual(d["slide_max_mm"], 2.0)
+                self.assertLessEqual(d["max_edge_ratio"], 1.5)
+                if expect_pass:
+                    self.assertEqual(r.returncode, 0, log[-3000:])
+                    self.assertIn("VERDICT PASS", log)
+                    self.assertEqual(d["verdict"], "PASS")
+                    self.assertEqual(d["fail_reasons"], [])
+                else:
+                    self.assertNotEqual(r.returncode, 0, log[-3000:])
+                    self.assertIn("VERDICT FAIL", log)
+                    self.assertIn("GATE_FAIL", log)
+                    self.assertEqual(d["verdict"], "FAIL")
+                    self.assertEqual(len(d["fail_reasons"]), 1, d["fail_reasons"])
+                    self.assertIn("knee_forward_min_mm", d["fail_reasons"][0])
+
+
 if __name__ == "__main__":
     unittest.main()

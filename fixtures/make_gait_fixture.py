@@ -26,18 +26,21 @@ def _box(verts, faces, c, h):
         faces.append(tuple(i0 + x for x in q))
 
 
-def build(out_path, fault="", leg_profile="equal", facing="pos_x"):
+def build(out_path, fault="", leg_profile="equal", facing="pos_x", reverse_knee_mm=50.0):
     knee_z = 0.68 if leg_profile == "short_thigh" else 0.52
     fx = -1.0 if facing == "neg_x" else 1.0
     foot_off = 0.08 if fault == "slide" else 0.0
-    # 反关节负控：小腿骨 head 相对大腿尾后偏 50mm（保持大腿/小腿骨长不变），
+    # 反关节负控：小腿骨 head 相对大腿尾后偏 reverse_knee_mm（保持大腿/小腿骨长不变），
     # 正常权重与网格不动，让真实 IK/求值后的膝落在髋-踝连线后方。
     rev = fault == "reverse_knee"
     thigh_len, shin_len = 0.90 - knee_z, knee_z - 0.12
-    knee_x = -0.05 * fx if rev else 0.0
-    shin_head_z = (0.90 - math.sqrt(thigh_len ** 2 - 0.05 ** 2)) if rev else knee_z
-    ankle_z = ((0.90 - math.sqrt(thigh_len ** 2 - 0.05 ** 2)
-                - math.sqrt(shin_len ** 2 - 0.05 ** 2)) if rev else 0.12)
+    rev_off = float(reverse_knee_mm) / 1000.0 if rev else 0.0
+    if rev and not (0.0 <= rev_off < min(thigh_len, shin_len)):
+        raise ValueError("reverse_knee_mm 必须在 [0, %g) 内" % (min(thigh_len, shin_len) * 1000.0))
+    knee_x = -rev_off * fx if rev else 0.0
+    shin_head_z = (0.90 - math.sqrt(thigh_len ** 2 - rev_off ** 2)) if rev else knee_z
+    ankle_z = ((0.90 - math.sqrt(thigh_len ** 2 - rev_off ** 2)
+                - math.sqrt(shin_len ** 2 - rev_off ** 2)) if rev else 0.12)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ad = bpy.data.armatures.new("gait_rig")
     rig = bpy.data.objects.new("gait_rig", ad)
@@ -163,5 +166,7 @@ if __name__ == "__main__":
                     help="体型变体：short_thigh 缩短大腿/加长小腿（总腿长不变）")
     ap.add_argument("--facing", choices=("pos_x", "neg_x"), default="pos_x",
                     help="朝向变体：neg_x 整角色面向 -X（验证前向/pole 与反关节拒判）")
+    ap.add_argument("--reverse-knee-mm", type=float, default=50.0,
+                    help="reverse_knee 负控的后偏量（默认 50mm；阈值边界用 4/6mm）")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
-    build(args.out, args.fault, args.leg_profile, args.facing)
+    build(args.out, args.fault, args.leg_profile, args.facing, args.reverse_knee_mm)

@@ -128,3 +128,8 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
 ### 补充：bind_flow 正常资产完整成功链（2026-12-21）
 
 新增 `fixtures/make_bind_flow_pass_fixture.py`：最小 7 件/518 顶点/18 骨真实 Blender 资产，部件名落在 zone 白名单、6 个 audit 回退骨与 9 个 G3 探针骨均有真实权重、带真实 `walk_fixture` Action（XYZ 欧拉键，避免 `clear_pose` 切回 XYZ 后四元数通道失效）。`tests/test_bind_flow_blender.py` 新增成功链测试：`reheat → audit(VERDICT OK, warnings=[], xtalk_hits=[], pose_noop=[]) → gate(verdict OK, G1/G2/G2b/G3/G4/G6/G6r/G8/G9 OK) → manifest(stages=reheat,audit,gate)`；逐项校验阶段文件存在、SHA256 与磁盘一致，并重复执行两次断言判词/阶段完全一致。
+
+### 补充：检测器阈值边界证据（2026-12-21）
+
+- 步态纯判据：`tests/test_anim_gait_contract.py` 新增精确压线（sole 2mm / dual 12mm / slide 2mm / knee -5mm / edge 1.5× / 裙摆 69）全部通过，且每个指标刚越线只触发对应单项拒判。
+- 步态真实 Blender：`fixtures/make_gait_fixture.py` 支持 `--reverse-knee-mm`；`tests/test_anim_gait_blender.py` 验证 4mm 后偏（实测 knee=-4.0mm）正常 PASS，6mm 后偏（-6.0mm）仅膝前向项 FAIL，脚底/双支撑/滑步/边长比保持正常。
