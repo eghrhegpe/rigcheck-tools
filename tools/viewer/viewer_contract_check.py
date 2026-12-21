@@ -354,6 +354,105 @@ def main():
             check("再点一次取消高亮", hl2.get("hidden") is True and (hl2.get("points") or 0) == 0,
                   f"hidden={hl2.get('hidden')} points={hl2.get('points')}")
 
+            # P1 形变工作台布局：工具轨是真分栏（宽度计入视口、不压画布），
+            # hlTrace / poseBar 在画布下方审查条里；展开工具轨时画布让出等量宽度。
+            await cdp.emulate(1024, 720)
+            await asyncio.sleep(0.25)
+            await ev("document.querySelector('[data-testid=\"vw-defect-tab-3d\"]').click()")
+            await asyncio.sleep(0.6)
+            layout = json.loads(await ev("JSON.stringify((function(){"
+                "var r=function(e){if(!e)return null;var b=e.getBoundingClientRect();"
+                "return {x:Math.round(b.left),y:Math.round(b.top),w:Math.round(b.width),h:Math.round(b.height),"
+                "right:Math.round(b.right),bottom:Math.round(b.bottom)};};"
+                "var dock=document.getElementById('dDock'),c=document.getElementById('c');"
+                "var dr=r(dock),cr=r(c);"
+                "var ov=!!(dr&&cr&&dr.x<cr.right&&dr.right>cr.x&&dr.y<cr.bottom&&dr.bottom>cr.y);"
+                "return {dockPos:dock?getComputedStyle(dock).position:null,dock:dr,canvas:cr,overlap:ov,"
+                "  narrow:innerWidth <= 860,"
+                "  toggle:!!document.getElementById('dRailToggle'),"
+                "  traceInStrip:!!document.querySelector('#dReviewStrip #hlTrace'),"
+                "  poseInStrip:!!document.querySelector('#dReviewStrip #poseBar'),"
+                "  traceInViewport:!!document.querySelector('#viewport #hlTrace')};"
+                "})())"))
+            check("形变工具轨是真分栏（不绝对定位、不与画布重叠、默认 40px）",
+                  bool(layout.get("toggle")) and layout.get("dockPos") != "absolute"
+                  and layout.get("overlap") is False
+                  and (layout.get("dock") or {}).get("w", 0) <= 64,
+                  f"dockPos={layout.get('dockPos')} dockW={(layout.get('dock') or {}).get('w')} "
+                  f"overlap={layout.get('overlap')}")
+            check("审查条承载 hlTrace/poseBar（画布不再被浮层盖住）",
+                  layout.get("traceInStrip") and layout.get("poseInStrip")
+                  and not layout.get("traceInViewport"),
+                  f"traceInStrip={layout.get('traceInStrip')} poseInStrip={layout.get('poseInStrip')} "
+                  f"traceInViewport={layout.get('traceInViewport')}")
+            w0 = (layout.get("canvas") or {}).get("w") or 0
+            d0 = (layout.get("dock") or {}).get("w") or 0
+            opened = json.loads(await ev("JSON.stringify((function(){"
+                "var t=document.getElementById('dRailToggle');if(!t)return {missing:true};t.click();"
+                "var dEl=document.getElementById('dDock');"
+                "var d=document.getElementById('dDock').getBoundingClientRect();"
+                "var c=document.getElementById('c').getBoundingClientRect();"
+                "return {dockW:Math.round(d.width),canvasW:Math.round(c.width),exp:t.getAttribute('aria-expanded'),"
+                "  dockPos:getComputedStyle(dEl).position};"
+                "})())"))
+            check("展开工具轨为 250px：宽屏真分栏让宽，窄屏抽屉不挤画布",
+                  opened.get("exp") == "true" and opened.get("dockW", 0) >= 200
+                  and ((layout.get("narrow") and opened.get("dockPos") == "absolute"
+                        and opened.get("canvasW", 0) >= w0 - 4)
+                       or (not layout.get("narrow") and (w0 - opened.get("canvasW", 0)) >= 150)),
+                  f"dock {d0}→{opened.get('dockW')} canvas {w0}→{opened.get('canvasW')} "
+                  f"pos={opened.get('dockPos')} narrow={layout.get('narrow')}")
+            await asyncio.sleep(0.25)
+            backing = json.loads(await ev("JSON.stringify((function(){"
+                "var c=document.getElementById('c');"
+                "var r=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);"
+                "return {cssW:Math.round(r.width),cssH:Math.round(r.height),"
+                "  bufW:c.width,bufH:c.height,expectW:Math.max(120,Math.round(r.width*dpr)),"
+                "  expectH:Math.max(120,Math.round(r.height*dpr))};"
+                "})())"))
+            check("工具轨开合后 WebGL 缓冲随实际剩余矩形重算",
+                  abs(backing.get("bufW", 0) - backing.get("expectW", -9)) <= 2
+                  and abs(backing.get("bufH", 0) - backing.get("expectH", -9)) <= 2,
+                  f"buffer {backing.get('bufW')}×{backing.get('bufH')} "
+                  f"expect {backing.get('expectW')}×{backing.get('expectH')}")
+            closed = json.loads(await ev("JSON.stringify((function(){"
+                "var t=document.getElementById('dRailToggle');if(!t)return {missing:true};t.click();"
+                "var d=document.getElementById('dDock').getBoundingClientRect();"
+                "var c=document.getElementById('c').getBoundingClientRect();"
+                "return {dockW:Math.round(d.width),canvasW:Math.round(c.width),exp:t.getAttribute('aria-expanded')};"
+                "})())"))
+            check("收起工具轨恢复 40px 与画布宽度",
+                  closed.get("exp") == "false" and closed.get("dockW", 99) <= 64
+                  and abs(closed.get("canvasW", 0) - w0) <= 4,
+                  f"dock {opened.get('dockW')}→{closed.get('dockW')} "
+                  f"canvas {opened.get('canvasW')}→{closed.get('canvasW')}")
+            await cdp.emulate(760, 720)
+            await asyncio.sleep(0.3)
+            narrow_closed = json.loads(await ev("JSON.stringify((function(){"
+                "var d=document.getElementById('dDock').getBoundingClientRect();"
+                "var c=document.getElementById('c').getBoundingClientRect();"
+                "return {dockW:Math.round(d.width),canvasW:Math.round(c.width)};"
+                "})())"))
+            await ev("document.getElementById('dRailToggle').click()")
+            await asyncio.sleep(0.25)
+            narrow_open = json.loads(await ev("JSON.stringify((function(){"
+                "var dEl=document.getElementById('dDock'),d=dEl.getBoundingClientRect();"
+                "var c=document.getElementById('c').getBoundingClientRect();"
+                "return {dockW:Math.round(d.width),canvasW:Math.round(c.width),"
+                "  pos:getComputedStyle(dEl).position};"
+                "})())"))
+            check("760px 展开工具轨转右侧抽屉，画布不被挤窄",
+                  narrow_closed.get("dockW", 99) <= 64
+                  and narrow_open.get("dockW", 0) >= 200
+                  and narrow_open.get("pos") == "absolute"
+                  and narrow_open.get("canvasW", 0) >= narrow_closed.get("canvasW", 0) - 4,
+                  f"dock {narrow_closed.get('dockW')}→{narrow_open.get('dockW')} "
+                  f"canvas {narrow_closed.get('canvasW')}→{narrow_open.get('canvasW')} "
+                  f"pos={narrow_open.get('pos')}")
+            await ev("document.getElementById('dRailToggle').click()")
+            await cdp.emulate(1024, 720)
+            await asyncio.sleep(0.25)
+
             # ── UV 页（139 五轮）：三问块是进页才渲染的生成式 DOM，静态清单只证明源码在，
             #    这里证明「页面上真找得到 + 岛分色图真取得到 + 点行真会换读数」。
             uv_url = f"http://127.0.0.1:{a.serve_port}/?asset={quote(a.asset)}&tab=uv"

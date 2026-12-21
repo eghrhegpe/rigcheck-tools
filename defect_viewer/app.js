@@ -2977,16 +2977,18 @@ function setHlFolded(folded) {
   }
 }
 
-/* 姿态胶囊并入 HUD 底边栏：同一个 DOM 节点搬过去，renderPoseBar 不用改两套。 */
+/* 姿态胶囊与高亮详情共用底部审查条；保持独立 DOM，不随证据卡在画布内浮沉。 */
 function attachPoseBar() {
-  const pb = $('poseBar'), foot = document.querySelector('#hlTrace .hud-pose-bar');
-  if (pb && foot) { pb.classList.add('in-hud'); foot.appendChild(pb); }
+  const pb = $('poseBar'), strip = $('dReviewStrip');
+  if (!pb || !strip) return;
+  pb.classList.remove('in-hud');
+  if (pb.parentElement !== strip) strip.prepend(pb);
 }
 function detachPoseBar() {
-  const pb = $('poseBar');
-  if (!pb || !pb.classList.contains('in-hud')) return;
+  const pb = $('poseBar'), strip = $('dReviewStrip');
+  if (!pb || !strip) return;
   pb.classList.remove('in-hud');
-  const vp = $('viewport'); if (vp) vp.appendChild(pb);
+  if (pb.parentElement !== strip) strip.prepend(pb);
 }
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape' && (hlPts || hlKey)) { clearFindingHighlight(); return; }
@@ -3040,7 +3042,7 @@ function toggleFindingHighlight(f) {
   const paint = () => {
     if (!t) return;
     t.style.setProperty('--hud-accent', '#' + st.hex.toString(16).padStart(6, '0'));
-    (traceMeta.compactEvidence ? $('v3dG1TraceHost') : $('viewport'))?.append(t);
+    (traceMeta.compactEvidence ? $('v3dG1TraceHost') : $('dReviewStrip'))?.append(t);
     t.classList.toggle('hl-trace-docked', traceMeta.compactEvidence);
     t.innerHTML = traceHtml(f, traceMeta);
     // skipped=本来就没有空间定位（joint/bones），不是失败，不用红色告警条。
@@ -4348,6 +4350,58 @@ function wire3DFold(btnId, hostId, label = '左栏') {
 }
 wire3DFold('dFoldBtn', 'dViewStage');
 wire3DFold('vFoldBtn', 'v3dHost', '诊断');
+function wireToolRail() {
+  const dock = $('dDock'), btn = $('dRailToggle');
+  if (!dock || !btn) return;
+  const body = $('dRailBody');
+  const apply = open => {
+    dock.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? '收起工具轨' : '展开工具轨');
+    btn.title = open ? '收起工具轨' : '展开工具轨';
+    btn.textContent = open ? '›' : '‹';
+    if (body) {
+      body.inert = !open;
+      body.setAttribute('aria-hidden', String(!open));
+    }
+    requestAnimationFrame(resize);
+  };
+  btn.onclick = () => apply(!dock.classList.contains('open'));
+  dock.querySelectorAll('[data-rail-action]').forEach(actionBtn => {
+    actionBtn.onclick = () => {
+      const action = actionBtn.dataset.railAction;
+      if (action === 'panel') {
+        $('dFoldBtn')?.click();
+        requestAnimationFrame(resize);
+        return;
+      }
+      apply(true);
+      if (action === 'mode') {
+        dock.querySelector('input[name="dmode"]:checked')?.focus();
+        return;
+      }
+      const layerBtn = $('dDockBtn'), layerBody = $('dDockBody');
+      if (layerBody?.hidden) layerBtn?.click();
+      const section = dock.querySelectorAll('details')[action === 'legend' ? 1 : 0];
+      if (section) {
+        section.open = true;
+        section.scrollIntoView({ block: 'nearest' });
+        section.querySelector('summary')?.focus();
+      } else {
+        layerBtn?.focus();
+      }
+    };
+  });
+  dock.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && dock.classList.contains('open')) {
+      e.stopPropagation();
+      apply(false);
+      btn.focus();
+    }
+  });
+  apply(false);
+}
+wireToolRail();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && curAsset?.dir) cacheDel('partmap', curAsset.dir);
 });

@@ -101,7 +101,9 @@
     "vw-job-list": "Blender 长任务作业列表（提交—轮询—完成）",
     "vw-src-grid": "数据源栅格",
     "vw-defect-panel": "形变页 3D 定位 tab 的左侧栏（只放姿态序列；着色/图层已上浮 dock）",
-    "vw-defect-dock": "形变页 3D 右上角检查器：着色常驻 + 图层/图例抽屉",
+    "vw-defect-dock": "形变页 3D 右侧工具轨：默认 40px，展开 250px 真实分栏，承载着色/图层/图例",
+    "vw-defect-rail-toggle": "形变页工具轨展开/收起开关（aria-expanded / aria-controls）",
+    "vw-defect-reviewstrip": "形变页画布下方审查条：姿态读数与缺陷高亮详情",
     "vw-defect-fold": "形变页 3D 左栏收起/展开；收起后姿态列表让出宽度给模型",
     "vw-defect-tab-overview": "形变页 tab：概览（默认落地）",
     "vw-defect-tab-3d": "形变页 tab：3D 定位",
@@ -116,7 +118,7 @@
     "vw-defect-pose-table": "概览：姿态排行表（点行进 3D 定位并聚焦）",
     "vw-defect-stage": "形变页 3D 定位 tab 容器（含单例视口）",
     "vw-defect-table": "形变页 读数表 tab 容器（stats + 逐边表 + 图例）",
-    "vw-defect-posebar": "3D 视口左下常驻：当前姿态 / mm / ×gate / 主骨",
+    "vw-defect-posebar": "3D 画布下方审查条：当前姿态 / mm / ×gate / 主骨",
     "vw-defect-stats": "缺陷页读数汇总（纯文本，可直读）",
     "vw-defect-src": "读数源下拉",
     "vw-canvas": "3D 画布",
@@ -504,6 +506,19 @@
       "vw-defect-src": [
         "aria-label"
       ],
+    "vw-defect-rail-toggle": [
+      "aria-label",
+      "aria-expanded",
+      "aria-controls"
+    ],
+    "vw-defect-dock": [
+      "role=complementary",
+      "aria-label"
+    ],
+    "vw-defect-reviewstrip": [
+      "role=region",
+      "aria-label"
+    ],
       "vw-drawer-search": [
         "aria-label"
       ],

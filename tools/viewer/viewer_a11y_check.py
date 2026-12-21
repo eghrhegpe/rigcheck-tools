@@ -150,11 +150,13 @@ def main():
               document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
               const closed = document.getElementById(__ID.drawer).classList.contains('closed');
               return JSON.stringify({opened, closed, focus: document.activeElement && document.activeElement.id,
+                                     compact: document.getElementById('topbar').classList.contains('is-compact'),
                                      exp: document.getElementById(__ID.btnDrawer).getAttribute('aria-expanded')});
             })()""")
             esc = json.loads(esc) if isinstance(esc, str) else (esc or {})
-            check("Escape 关闭抽屉且焦点交还触发按钮",
-                  bool(esc.get("opened")) and bool(esc.get("closed")) and esc.get("focus") == "btnDrawer",
+            check("Escape 关闭抽屉且焦点交还当前触发入口",
+                  bool(esc.get("opened")) and bool(esc.get("closed"))
+                  and esc.get("focus") == ("btnTopActions" if esc.get("compact") else "btnDrawer"),
                   esc)
             check("抽屉开合状态同步 aria-expanded", esc.get("exp") == "false", f"aria-expanded={esc.get('exp')}")
 
@@ -220,6 +222,54 @@ def main():
             check("当前页按钮带 aria-current=page", cur.get("current") == "page", cur)
             check("姿态列表是 listbox 且选中态同步",
                   cur.get("role") == "listbox" and (cur.get("opts") or 0) > 0 and cur.get("selected") == 1, cur)
+
+            # 8b. 形变工作台工具轨（P1）：aria-expanded 同步；Escape 收起并把焦点还给开关
+            await ev("document.querySelector('[data-testid=\"vw-defect-tab-3d\"]').click()")
+            await asyncio.sleep(0.6)
+            rail = await ev("""(function(){
+              const t=document.querySelector('[data-testid="vw-defect-rail-toggle"]');
+              const dock=document.getElementById('dDock');
+              if(!t||!dock) return JSON.stringify({missing:true});
+              t.focus();
+              const before=t.getAttribute('aria-expanded');
+              t.click();
+              const opened={exp:t.getAttribute('aria-expanded'),open:dock.classList.contains('open')};
+              dock.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+              const after={exp:t.getAttribute('aria-expanded'),open:dock.classList.contains('open'),
+                           focus:document.activeElement===t};
+              return JSON.stringify({before,opened,after});
+            })()""")
+            rail = json.loads(rail) if isinstance(rail, str) else (rail or {})
+            check("工具轨 aria-expanded 同步、Escape 收起并交还焦点",
+                  rail.get("before") == "false" and (rail.get("opened") or {}).get("exp") == "true"
+                  and (rail.get("opened") or {}).get("open") is True
+                  and (rail.get("after") or {}).get("exp") == "false"
+                  and (rail.get("after") or {}).get("open") is False
+                  and (rail.get("after") or {}).get("focus") is True, rail)
+
+            icon_rail_raw = await ev("""(function(){
+              const dock=document.getElementById('dDock');
+              const icon=dock && dock.querySelector('[data-rail-action="mode"]');
+              const body=document.getElementById('dRailBody');
+              if(!dock||!icon||!body) return JSON.stringify({missing:true});
+              icon.focus();
+              icon.click();
+              const active=document.activeElement;
+              const result={
+                open:dock.classList.contains('open'),
+                bodyHidden:body.getAttribute('aria-hidden'),
+                bodyInert:body.inert,
+                focusMode:active && active.name === 'dmode',
+                expanded:document.getElementById('dRailToggle').getAttribute('aria-expanded')
+              };
+              dock.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+              return JSON.stringify(result);
+            })()""")
+            icon_rail = json.loads(icon_rail_raw) if isinstance(icon_rail_raw, str) else (icon_rail_raw or {})
+            check("工具轨图标可展开并把键盘焦点送入对应工具",
+                  icon_rail.get("open") is True and icon_rail.get("bodyHidden") == "false"
+                  and icon_rail.get("bodyInert") is False and icon_rail.get("focusMode") is True
+                  and icon_rail.get("expanded") == "true", icon_rail)
 
             # 9. skip link 可见（默认藏在屏外，focus 才滑入；.15s 过渡要等走完再量）+ 接缝形状冗余
             misc = await ev("""(async () => {

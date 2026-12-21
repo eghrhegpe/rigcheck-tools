@@ -567,6 +567,45 @@
   .dview.dstage { padding:0; overflow:hidden; display:flex; position:relative; }
   .dstage #panel { width:250px; }
   .dstage #viewport { flex:1; min-width:0; }
+  /* 形变工作台：姿态序列 | 画布 + 底部审查条 | 工具轨（真实分栏，不覆盖画布）。 */
+  .dstage #dStageCol { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  .dstage #dStageCol > #viewport { flex:1 1 auto; min-height:0; }
+  .d-review-strip { flex:none; display:flex; flex-direction:column; gap:6px; max-height:42vh; overflow:auto;
+    padding:8px 12px; border-top:1px solid var(--line); background:var(--bg-soft); }
+  .d-review-strip #poseBar { position:static; left:auto; bottom:auto; max-width:none; width:auto; }
+  .d-review-strip .hl-trace { position:static; left:auto; bottom:16px; width:auto; max-width:none;
+    border-radius:var(--radius-sm); box-shadow:none; }
+  .d-review-strip .hl-trace.folded { max-width:none; }
+  /* 工具轨：默认 40px 图标轨，展开 250px；宽度计入视口，不绝对定位。 */
+  #dViewStage > #dDock.d-toolrail { position:static; top:auto; right:auto; z-index:auto; width:40px; flex:none;
+    align-items:stretch; gap:6px; padding:8px 5px; border-left:1px solid var(--line); background:var(--bg-soft);
+    overflow:hidden; }
+  #dViewStage > #dDock.d-toolrail.open { width:250px; padding:10px; }
+  #dViewStage > #dDock.d-toolrail:not(.open) { align-items:center; }
+  #dViewStage > #dDock.d-toolrail:not(.open) .d-toolrail-title,
+  #dViewStage > #dDock.d-toolrail:not(.open) #dRailBody { display:none; }
+  #dViewStage > #dDock.d-toolrail .d-toolrail-head { display:flex; align-items:center; justify-content:space-between;
+    gap:6px; width:100%; }
+  #dViewStage > #dDock.d-toolrail:not(.open) .d-toolrail-head { justify-content:center; }
+  #dViewStage > #dDock.d-toolrail.open .d-rail-icons { display:none; }
+  #dViewStage > #dDock.d-toolrail .d-toolrail-title { color:var(--dim); font-size:10px; letter-spacing:.08em; }
+  #dViewStage > #dDock.d-toolrail .d-toolrail-body { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  #dViewStage > #dDock.d-toolrail .d3d-modes { justify-content:flex-start; background:transparent; border:none;
+    padding:0; backdrop-filter:none; }
+  #dViewStage > #dDock.d-toolrail .d3d-dock-btn { text-align:left; backdrop-filter:none; }
+  #dViewStage > #dDock.d-toolrail .d3d-dock-body { background:transparent; }
+  #dViewStage > #dDock.d-toolrail .layer-section { background:var(--bg); backdrop-filter:none; }
+  .d3d-rail-toggle { width:28px; height:28px; flex:none; border:1px solid var(--line); border-radius:var(--radius-sm);
+    background:var(--bg); color:var(--tx); cursor:pointer; font-size:14px; line-height:1; padding:0; }
+  .d3d-rail-toggle:hover { border-color:var(--muted); color:var(--tx); }
+  .d3d-rail-toggle[aria-expanded="true"] { background:var(--accent-soft); border-color:var(--accent); color:var(--tx); }
+  .d-rail-icons { display:flex; flex-direction:column; align-items:center; gap:5px; width:100%; margin-top:7px; }
+  .d-rail-icon { width:30px; height:30px; display:grid; place-items:center; padding:0; cursor:pointer;
+    color:var(--dim); background:transparent; border:1px solid transparent; border-radius:var(--radius-sm); }
+  .d-rail-icon svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.6;
+    stroke-linecap:round; stroke-linejoin:round; }
+  .d-rail-icon svg .fill { fill:currentColor; stroke:none; }
+  .d-rail-icon:hover, .d-rail-icon:focus-visible { color:var(--tx); background:var(--panel-2); border-color:var(--line); }
   .d3d-dock { position:absolute; top:12px; right:12px; z-index:4; width:250px;
     display:flex; flex-direction:column; align-items:flex-end; gap:6px; pointer-events:none; }
   /* 多模同框时 dock 改底部横条（单行模式 pill + 按钮，图例向上弹）——
@@ -1177,21 +1216,41 @@
   #toast.show { opacity:1; transform:translate(-50%,0); }
 
   @media (max-width:1180px) {
-    :root { --rail-w:168px; }
     .home-hero { grid-template-columns:1fr; }
     .hero-visual { min-height:280px; }
     .hero-visual img { height:280px; }
   }
-  @media (max-width:920px) {
+  /* 左轴提前收成图标轨：≤1400 就把 190px 让给画布，不必等到 920。 */
+  @media (max-width:1400px) {
     :root { --rail-w:64px; }
-    .dstage #panel { width:210px; }
-    .d3d-dock { width:190px; }
     #rail { padding:12px 6px; }
     #rail .nav-text,#rail .nav-stage,#rail .nav-label,.rail-note { display:none; }
     #rail button[data-tab] { grid-template-columns:1fr; justify-items:center; padding:9px 0; }
     #rail button[data-tab]:hover::after,
     #rail button[data-tab]:focus-visible::after { opacity:1; }
+  }
+  /* 顶栏 ≤1120：收品牌文字与阶段条，选择器可收缩，保证单行不重叠。 */
+  @media (max-width:1120px) {
+    .brand { min-width:0; }
+    .brand strong, .brand small { display:none; }
+    .asset-picker { flex:1 1 220px; min-width:0; max-width:330px; }
+    .asset-picker > span { display:none; }
+    #gasset { width:auto; flex:1 1 auto; min-width:0; max-width:330px; }
+    #dimPick { flex:0 1 auto; min-width:0; overflow:hidden; }
+    #dimPick .dim { flex:0 1 auto; min-width:0; }
+    #dimPick select { min-width:0; }
+    #stepper { display:none; }
+    #topVerdict { flex:none; }
+  }
+  @media (max-width:920px) {
+    .dstage #panel { width:210px; }
+    .d3d-dock { width:190px; }
     .home-lower { grid-template-columns:1fr; }
+  }
+  /* ≤860 画布已不足再让 210px：展开态改右侧抽屉；默认仍是 40px 真分栏。 */
+  @media (max-width:860px) {
+    #dViewStage > #dDock.d-toolrail.open { position:absolute; top:0; right:0; bottom:0; z-index:8;
+      width:min(250px, calc(100vw - 96px)); box-shadow:var(--shadow); }
   }
 
 .nogl-note {

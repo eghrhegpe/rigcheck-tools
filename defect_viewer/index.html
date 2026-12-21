@@ -215,8 +215,29 @@ window.addEventListener("error", function (ev) {
             </div>
             <div id="list" data-testid="vw-pose-list" role="listbox" aria-label="姿态列表"></div>
           </div>
-<!-- 左栏只放姿态序列，着色与图层收进视口右上角。 -->
-          <div id="dDock" class="d3d-dock" data-testid="vw-defect-dock">
+<!-- 工作台三栏：姿态序列 | 画布 + 底部审查条 | 工具轨（40px 收起 / 250px 展开，宽度计入视口）。 -->
+          <div id="dDock" class="d3d-dock d-toolrail" role="complementary" aria-label="3D 工具轨"
+            data-testid="vw-defect-dock">
+            <div class="d-toolrail-head">
+              <span class="d-toolrail-title">工具</span>
+              <button type="button" id="dRailToggle" class="d3d-rail-toggle" data-testid="vw-defect-rail-toggle"
+                aria-expanded="false" aria-controls="dRailBody" aria-label="展开工具轨" title="展开工具轨">‹</button>
+            </div>
+            <div class="d-rail-icons" role="group" aria-label="工具轨快捷入口">
+              <button type="button" class="d-rail-icon" data-rail-action="mode" aria-label="展开着色工具" title="着色">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="fill" d="M12 4a8 8 0 0 1 0 16z"/></svg>
+              </button>
+              <button type="button" class="d-rail-icon" data-rail-action="layers" aria-label="展开显示图层" title="显示图层">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3-9 5 9 5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+              </button>
+              <button type="button" class="d-rail-icon" data-rail-action="legend" aria-label="展开颜色与判读图例" title="图例">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle class="fill" cx="8" cy="7" r="2"/><circle class="fill" cx="15" cy="12" r="2"/><circle class="fill" cx="10" cy="17" r="2"/></svg>
+              </button>
+              <button type="button" class="d-rail-icon" data-rail-action="panel" aria-label="切换姿态栏显示" title="切换姿态栏">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+              </button>
+            </div>
+            <div id="dRailBody" class="d-toolrail-body">
             <div class="dmode d3d-modes" role="radiogroup" aria-label="着色" data-testid="vw-dmode-group">
               <label class="on"><input type="radio" name="dmode" value="clay" data-testid="vw-dmode-clay" checked><span>素模</span></label>
               <label><input type="radio" name="dmode" value="heat" data-testid="vw-dmode-heat"><span>热力</span></label>
@@ -246,9 +267,10 @@ window.addEventListener("error", function (ev) {
                 <div id="defLegend" data-testid="vw-defect-legend"></div>
               </div></details>
             </div>
+            </div>
           </div>
+          <div id="dStageCol" class="dstage-col">
           <div id="viewport" data-testid="vw-viewport">
-            <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
             <canvas id="c" data-testid="vw-canvas" role="img" aria-label="3D 视图（读数加载中）"></canvas>
             <div id="quadLabels" data-testid="vw-quad-labels" aria-hidden="true"></div>
             <div class="viewport-hint" data-stage="defect">拖动旋转 · 滚轮缩放 · 点姿态自动对准最坏边</div>
@@ -260,7 +282,12 @@ window.addEventListener("error", function (ev) {
               <div id="uv2dInfo" class="uv2d-info" data-testid="vw-uv2d-info">—</div>
             </div>
             <div id="tip" aria-hidden="true"></div>
+          </div>
+          <div id="dReviewStrip" class="d-review-strip" role="region" aria-label="姿态与缺陷审查"
+            data-testid="vw-defect-reviewstrip">
+            <div id="poseBar" data-testid="vw-defect-posebar" class="pose-bar">—</div>
             <div id="hlTrace" class="hl-trace" data-testid="vw-hl-trace" hidden></div>
+          </div>
           </div>
         </div>
 

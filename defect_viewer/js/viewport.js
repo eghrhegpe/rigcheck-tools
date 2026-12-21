@@ -56,7 +56,9 @@ export function createViewportController({ $, getTab, getVtab }) {
     }
     hostId = null;
     borrower = null;
-    ($('dViewStage') || $('pane-defect')).appendChild(vp);
+    const stageCol = $('dStageCol');
+    if (stageCol?.prepend) stageCol.prepend(vp);
+    else ($('dViewStage') || $('pane-defect'))?.appendChild(vp);
     setStageHint(null);   // 还回形变页：提示跟回家
   }
 
