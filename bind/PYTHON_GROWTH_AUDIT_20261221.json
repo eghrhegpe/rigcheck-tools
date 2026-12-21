@@ -13,36 +13,36 @@
     "before": "2026-12-07 00:00:00"
   },
   "end": {
-    "sha": "4bc0a72e07a9feacded7f56ee02fe9890238f57f",
-    "short": "4bc0a72e",
-    "time": "2026-12-21T18:39:52+08:00",
-    "subject": "fix(viewer,ci): 摘要与 JSON 落盘走 paths_hash/proc_io 统一入口"
+    "sha": "ac5151cc82dc4c84b88dd169f5bdd9e94434eac1",
+    "short": "ac5151cc",
+    "time": "2026-12-21T18:45:44+08:00",
+    "subject": "fix(viewer): OBJ 预览缓存落盘改走 atomic_write_bytes 统一原子写"
   },
   "tree_diff": {
     "base": "aac010c2aff5aff883557bfe15e053b6738fbbd3",
-    "end": "4bc0a72e07a9feacded7f56ee02fe9890238f57f",
-    "files": 2665,
-    "added": 398573,
+    "end": "ac5151cc82dc4c84b88dd169f5bdd9e94434eac1",
+    "files": 2666,
+    "added": 398986,
     "deleted": 20609,
-    "net": 377964,
+    "net": 378377,
     "by_category": {
       "production": {
-        "added": 255572,
+        "added": 255952,
         "deleted": 19475,
-        "net": 236097,
-        "files": 1564,
+        "net": 236477,
+        "files": 1565,
         "base_lines": 89120,
-        "end_lines": 303764,
+        "end_lines": 304144,
         "base_files": 373,
-        "end_files": 1505
+        "end_files": 1506
       },
       "tests": {
-        "added": 114035,
+        "added": 114068,
         "deleted": 946,
-        "net": 113089,
+        "net": 113122,
         "files": 903,
         "base_lines": 0,
-        "end_lines": 133289,
+        "end_lines": 133322,
         "base_files": 0,
         "end_files": 903
       },
@@ -99,11 +99,11 @@
     }
   },
   "commit_accum": {
-    "non_merge_commits_total": 3084,
-    "py_commits": 2810,
-    "added": 623368,
-    "deleted": 240590,
-    "net": 382778,
+    "non_merge_commits_total": 3090,
+    "py_commits": 2813,
+    "added": 623849,
+    "deleted": 240658,
+    "net": 383191,
     "top_churn_commits": [
       {
         "sha": "a8dd195d274e7be391d348b827c18bfbe4ce54ad",
@@ -172,8 +172,8 @@
     ]
   },
   "reconciliation": {
-    "tree_net": 377964,
-    "accum_net": 382778,
+    "tree_net": 378377,
+    "accum_net": 383191,
     "accum_minus_tree_net": 4814,
     "pct_over_tree": 1.27
   },
@@ -214,17 +214,17 @@
       }
     },
     "end": {
-      "files": 2607,
-      "lines": 468331,
-      "bytes": 21514645,
+      "files": 2608,
+      "lines": 468744,
+      "bytes": 21533297,
       "by_category": {
         "production": {
-          "files": 1505,
-          "lines": 303764
+          "files": 1506,
+          "lines": 304144
         },
         "tests": {
           "files": 903,
-          "lines": 133289
+          "lines": 133322
         },
         "fixtures": {
           "files": 14,
@@ -270,16 +270,16 @@
     "nonempty": []
   },
   "tracked": {
-    "files": 3086,
-    "bytes": 50359182,
-    "py_files": 2607,
-    "py_lines": 468331
+    "files": 3087,
+    "bytes": 50378492,
+    "py_files": 2608,
+    "py_lines": 468744
   },
   "scan_cost_worktree": {
-    "rglob_py_count": 2607,
-    "rglob_py_seconds": 2.59,
-    "rglob_all_count": 3470,
-    "rglob_all_seconds": 3.579
+    "rglob_py_count": 2608,
+    "rglob_py_seconds": 2.61,
+    "rglob_all_count": 3481,
+    "rglob_all_seconds": 3.599
   },
   "method_notes": [
     "树级净增来自 git diff --numstat -M base..end -- '*.py'，已合并重命名；",
