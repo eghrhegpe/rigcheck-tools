@@ -124,6 +124,7 @@ diagnostics/experiment/param_sweep.py
 diagnostics/experiment/plot_sweep.py
 diagnostics/experiment/selection_atlas.py
 diagnostics/experiment/whitebox_baseline_refresh.py
+diagnostics/experiment/whitebox_candidate_shots.py
 diagnostics/experiment/whitebox_challenge.py
 diagnostics/experiment/whitebox_label_sheet.py
 diagnostics/probes/action_probe.py

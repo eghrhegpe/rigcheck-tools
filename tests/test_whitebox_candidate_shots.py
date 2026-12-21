@@ -1,0 +1,95 @@
+# -*- coding: utf-8 -*-
+"""test_whitebox_candidate_shots.py — 候选局部几何截图与标注模板契约测试。"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from diagnostics.experiment import whitebox_candidate_shots as shots  # noqa: E402
+
+
+def _write_two_tets(path):
+    verts = [
+        (0.0, 0.0, 0.0), (0.1, 0.0, 0.0), (0.0, 0.1, 0.0), (0.0, 0.0, 0.1),
+        (0.05, 0.05, 0.05), (0.15, 0.05, 0.05), (0.05, 0.15, 0.05), (0.05, 0.05, 0.15),
+    ]
+    faces = [
+        (1, 2, 3), (1, 4, 2), (2, 4, 3), (3, 4, 1),
+        (5, 6, 7), (5, 8, 6), (6, 8, 7), (7, 8, 5),
+    ]
+    lines = ["v %f %f %f" % v for v in verts]
+    lines += ["f %d %d %d" % f for f in faces]
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class WhiteboxCandidateShots(unittest.TestCase):
+    def test_render_manifest_template_and_index(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            obj = td / "two_tets.obj"
+            _write_two_tets(obj)
+            key = "/reports/two_tets_g1gate.json"
+            sheet = {
+                "assets": [{
+                    "asset": str(obj), "key": key, "items": [
+                        {"id": key + "#SI#0-4", "rule": "SELF_INTERSECT",
+                         "face_a": 0, "face_b": 4, "type": "TRANSVERSE",
+                         "parts": [0, 1], "position": [0.04, 0.04, 0.04],
+                         "pen_mm": 12.5, "out_mm": 0.4, "label": None},
+                        {"id": key + "#CTRL#1", "rule": "CONTROL", "part": 1,
+                         "center": [0.05, 0.05, 0.05], "faces": 4,
+                         "reason": "ok", "label": None},
+                    ],
+                }],
+            }
+            sp = td / "sheet.json"
+            sp.write_text(json.dumps(sheet, ensure_ascii=False), encoding="utf-8")
+            out = td / "out"
+            rc = shots.main(["--sheet", str(sp), "--out-dir", str(out)])
+            self.assertEqual(rc, 0)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["rendered"], 2)
+            self.assertEqual(manifest["failed"], 0)
+            for c in manifest["candidates"]:
+                for rel in (c["local_png"], c["context_png"]):
+                    p = out / rel
+                    self.assertTrue(p.exists())
+                    with Image.open(p) as im:
+                        self.assertEqual(im.size, (shots.W, shots.H))
+            tpl = json.loads((out / "labels_template.json").read_text(encoding="utf-8"))
+            sid = key + "#SI#0-4"
+            self.assertIn(sid, tpl)
+            self.assertIsNone(tpl[sid]["label"])
+            self.assertEqual(len(tpl[sid]["evidence"]), 2)
+            for field in ("annotator", "review_status", "reviewed_at", "basis"):
+                self.assertIn(field, tpl[sid])
+            self.assertIn("index.md", [p.name for p in out.iterdir()])
+            idx = (out / "index.md").read_text(encoding="utf-8")
+            self.assertIn(sid, idx)
+            self.assertIn("local.png", idx)
+
+    def test_select_items_filters_rule_and_ids(self):
+        sheet = {"assets": [{"asset": "a.obj", "items": [
+            {"id": "a#SI#1-2", "rule": "SELF_INTERSECT"},
+            {"id": "a#WELD#0-1", "rule": "WELD_STUCK"},
+            {"id": "a#CTRL#2", "rule": "CONTROL"},
+        ]}]}
+        got = shots.select_items(sheet, ids="a#SI#1-2,a#CTRL#2")
+        self.assertEqual([it["id"] for _, it in got], ["a#SI#1-2", "a#CTRL#2"])
+        got = shots.select_items(sheet, rules="WELD_STUCK")
+        self.assertEqual([it["id"] for _, it in got], ["a#WELD#0-1"])
+        got = shots.select_items(sheet, rules="CONTROL", limit=1)
+        self.assertEqual(len(got), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

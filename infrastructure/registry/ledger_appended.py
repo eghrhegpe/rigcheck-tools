@@ -1643,6 +1643,12 @@ def apply(T):
         "purpose": "白模历史报告刷新与新旧判词对照（只读旧报告）：读取 rigcheck-reports/gate 的旧 *_g1gate.json，用当前 g1gate.gate（--require-structure 严格模式）重跑并写入独立新目录，保留旧报告；记录当前检测器版本（G1GATE_REV/git commit/关键源码 SHA256）与资产完整 SHA256，逐资产对比总判词及 SELF_INTERSECT/WELD_STUCK 的 level/exec/detail，标记漂移原因；不改生产规则与旧报告，退出码不表 pass/fail",
     }
 
+    # 2026-12-21：候选级局部几何截图与人工标注模板（只读资产）
+    T["whitebox_candidate_shots"] = {
+        "file": "diagnostics/experiment/whitebox_candidate_shots.py", "runner": "python", "digest": None, "entry": "raw",
+        "purpose": "白模候选局部几何截图（只读资产）：按 whitebox_label_sheet JSON 的候选 ID 打开对应资产，沿用 mesh_topology + self_intersect.triangulate 面号，输出局部特写与整模上下文 PNG（红/青高亮 face_a/face_b、分件或焊缝，琥珀圈锚点），并生成 manifest.json、index.md 与含 annotator/review_status/reviewed_at/evidence/basis 的 labels_template.json；不改资产/旧报告/生产规则，退出码不表 pass/fail",
+    }
+
     # 2026-12-18：字面量区 1351 > 1350（d0f3191e 往字面量区塞了新条目），搬回追加区。
     T["part_select_apply"] = {
         "file": "tools/part/part_select_apply.py", "runner": "blender_script", "digest": None, "entry": "raw",
