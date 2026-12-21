@@ -81,7 +81,21 @@ BASELINE_BPY = {
 
 
 def discover(root):
-    """Same two discovery locations for whole-suite and sharded runs."""
+    """Same two discovery locations for whole-suite and sharded runs.
+
+    Worker 持有当前仓库的 RepoFacts 快照时直接读 tests 清单；无快照/根不匹配时
+    回退文件系统扫描，两个来源必须给出同一清单。
+    """
+    from core.repo_facts import repo_facts_for_current_worker
+    root = Path(root).resolve()
+    snap = repo_facts_for_current_worker()
+    if snap and snap.get("root"):
+        try:
+            snap_root = Path(snap["root"]).resolve()
+        except (OSError, ValueError):
+            snap_root = None
+        if snap_root == root:
+            return sorted((snap.get("tests") or {}).keys())
     return [p.relative_to(root).as_posix()
             for d in (root, root / "tests") for p in sorted(d.glob("test_*.py"))
             if p.is_file()]

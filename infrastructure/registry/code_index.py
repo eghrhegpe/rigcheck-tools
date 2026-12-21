@@ -85,12 +85,71 @@ def scan_modules(here: Path = HERE, include_tests: bool = False) -> dict:
     第二套目录遍历口径；否则族/分层规则演进时这里会静默漏脚本。
     解析失败的文件跳过并在 `_parse_errors` 里留名（不静默消失）。
 
-    仓内正式扫描复用 `gate_cache.facts_*`：以「相对路径 + (size, mtime_ns, ctime_ns)」为键
-    缓存 AST 派生事实与源码文本，避免每个测试进程重复解析全仓；增加 ctime_ns 后，
-    同大小 + 保留 mtime 的替换也不会返回旧事实，临时 fixture / 被 patch 的目录不缓存。
+    消费者迁移：Worker 持有当前仓库的 RepoFactsSnapshot 时，直接消费其 AST 事实
+    （不再重复 ast.parse）；无快照、snapshot_id 不符或字段不完整时回退原有扫描。
+    快照模式不携带源码文本，`references` 需要时再按 path 读取。
     """
-    return _scan_module_paths(_module_paths(here, include_tests),
+    files = _module_paths(here, include_tests)
+    try:
+        from infrastructure.ci import repo_facts as _rf
+        snap = _rf.repo_facts_for_current_worker()
+    except (ImportError, OSError, ValueError):
+        snap = None
+    if snap and snap.get("root"):
+        try:
+            same_root = Path(snap["root"]).resolve() == Path(here).resolve()
+        except (OSError, ValueError):
+            same_root = False
+        if same_root:
+            from_snap = _scan_from_snapshot(files, Path(here), snap)
+            if from_snap is not None:
+                return from_snap
+    return _scan_module_paths(files,
                               cache_root=here if here.resolve() == Path(TOOL_REPO_ROOT).resolve() else None)
+
+
+def _scan_from_snapshot(files, here: Path, snap: dict):
+    """从共享快照组装与 `_scan_module_paths` 同形结果；缺任一文件事实返回 None 回退。"""
+    ast_facts = snap.get("ast") or {}
+    parse_errors = snap.get("parse_errors") or {}
+    mods, errors = {}, []
+    for p in files:
+        if p.stem in mods:
+            continue
+        try:
+            rel = p.relative_to(here).as_posix()
+        except ValueError:
+            try:
+                rel = p.resolve().relative_to(here.resolve()).as_posix()
+            except ValueError:
+                return None
+        if rel in parse_errors:
+            errors.append(f"{p.name}: {parse_errors[rel]}")
+            continue
+        facts = ast_facts.get(rel)
+        if not isinstance(facts, dict):
+            return None
+        mods[p.stem] = {
+            "path": p,
+            "doc": facts.get("doc", ""),
+            "imports": list(facts.get("imports") or []),
+            "defs": [dict(d) for d in (facts.get("defs") or [])],
+        }
+    mods["_parse_errors"] = errors
+    return mods
+
+
+def _module_text(m: dict) -> str:
+    """模块源码文本：快照模式未携带 text 时按需读取；旧扫描模式直接返回缓存文本。"""
+    if "text" in m:
+        return m.get("text") or ""
+    p = m.get("path")
+    if not p:
+        return ""
+    try:
+        return Path(p).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def _module_paths(here, include_tests):
@@ -254,7 +313,7 @@ def references(target: str, mods: dict, root: Path = ROOT) -> dict:
         # The text sample is bounded, but the AST import graph must be complete.
         if len(mentions) >= _MAX_MENTIONS:
             continue
-        for no, line in enumerate(m["text"].splitlines(), 1):
+        for no, line in enumerate(_module_text(m).splitlines(), 1):
             if pat.search(line):
                 mentions.append((other, no))
                 if len(mentions) >= _MAX_MENTIONS:

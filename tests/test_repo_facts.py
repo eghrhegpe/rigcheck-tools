@@ -21,6 +21,7 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
+T_OS_ENV = dict(os.environ)
 sys.path.insert(0, str(ROOT))
 
 from infrastructure.ci import gate_cache as GC  # noqa: E402
@@ -76,7 +77,7 @@ class RepoFactsSnapshotTest(unittest.TestCase):
         self.assertIn("notes.txt", paths)
         self.assertIn("tests/test_a.py", paths)
         ast_facts = snap["ast"]["core/a.py"]
-        self.assertIn("core.b", ast_facts["imports"])
+        self.assertIn("core.b", ast_facts["module_imports"])
         self.assertIn("alpha_one", [d["name"] for d in ast_facts["defs"]])
         self.assertEqual(snap["graph"]["forward"]["core/a.py"], ["core/b.py"])
         self.assertIn("core/a.py", snap["graph"]["reverse"]["core/b.py"])
@@ -184,6 +185,76 @@ class RepoFactsSnapshotTest(unittest.TestCase):
         names = [d["name"] for d in snap["ast"]["core/a.py"]["defs"]]
         self.assertIn("alpha_two", names)
         self.assertNotIn("alpha_one", names)
+
+    def test_build_retries_once_when_file_changes_during_snapshot(self):
+        a = self.root / "core" / "a.py"
+        orig = RF._parse_python
+        calls = {"n": 0}
+
+        def flaky(src, rel):
+            if rel == "core/a.py" and calls["n"] == 0:
+                calls["n"] += 1
+                a.write_text("from .b import VALUE\n\ndef alpha_one():\n    return VALUE\n\n"
+                             "def beta_new():\n    return 2\n", encoding="utf-8")
+            return orig(src, rel)
+        with mock.patch.object(RF, "_parse_python", side_effect=flaky):
+            snap = RF.build_snapshot(self.root)
+        self.assertIn("beta_new", [d["name"] for d in snap["ast"]["core/a.py"]["defs"]])
+        self.assertGreaterEqual(calls["n"], 1)
+
+    def test_build_fails_if_repo_keeps_changing(self):
+        a = self.root / "core" / "a.py"
+        orig = RF._parse_python
+        count = {"n": 0}
+
+        def always_move(src, rel):
+            if rel == "core/a.py":
+                count["n"] += 1
+                a.write_text("from .b import VALUE\n\ndef alpha_%d():\n    return 1\n" % count["n"],
+                             encoding="utf-8")
+            return orig(src, rel)
+        with mock.patch.object(RF, "_parse_python", side_effect=always_move):
+            with self.assertRaises(RF.SnapshotUnstableError):
+                RF.build_snapshot(self.root, max_attempts=2)
+        self.assertGreaterEqual(count["n"], 2)
+
+    def test_tampered_snapshot_is_rejected_by_loader_and_worker(self):
+        p = self.tmp / "bad.json"
+        RF.save_snapshot(RF.build_snapshot(self.root), p)
+        bad = json.loads(p.read_text(encoding="utf-8"))
+        bad["identity"]["branch"] = "hijacked"
+        p.write_text(json.dumps(bad), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            RF.load_snapshot(p)
+        with mock.patch.dict(os.environ, {RF.SNAPSHOT_ENV: str(p)}, clear=False):
+            self.assertIsNone(RF.snapshot_from_env())
+        good = RF.build_snapshot(self.root)
+        RF.save_snapshot(good, p)
+        with mock.patch.dict(os.environ, {RF.SNAPSHOT_ENV: str(p),
+                                          RF.SNAPSHOT_ID_ENV: "wrong-id"}, clear=False):
+            self.assertIsNone(RF.snapshot_from_env())
+
+    def test_verify_snapshot_detects_branch_change(self):
+        snap = RF.build_snapshot(self.root)
+        subprocess.run(["git", "checkout", "-q", "-b", "other-branch"], cwd=self.root, check=True)
+        ok, reasons = RF.verify_snapshot(snap, self.root)
+        self.assertFalse(ok)
+        self.assertTrue(any("branch" in r for r in reasons))
+
+    def test_test_discovery_can_consume_snapshot(self):
+        from core import ci_regression
+        snap = RF.build_snapshot(self.root)
+        old_env = dict(T_OS_ENV)
+        try:
+            T_OS_ENV[RF.SNAPSHOT_ENV] = str(RF.save_snapshot(snap, self.tmp / "disc.json"))
+            T_OS_ENV[RF.SNAPSHOT_ID_ENV] = snap["snapshot_id"]
+            with mock.patch.dict(os.environ, T_OS_ENV, clear=True):
+                got = ci_regression.discover(self.root)
+        finally:
+            os.environ.clear()
+            os.environ.update(old_env)
+        self.assertEqual(got, ["tests/test_a.py", "tests/test_script.py"])
+        self.assertEqual(got, ci_regression.discover(self.root))
 
     def test_warm_snapshot_hits_ast_cache_without_parse(self):
         RF.build_snapshot(self.root)

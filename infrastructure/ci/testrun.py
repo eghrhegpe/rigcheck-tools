@@ -788,6 +788,7 @@ def _prepare_repo_facts(root=ROOT):
     t0 = time.monotonic()
     snap, path = rf.build_and_write(root)
     _CHILD_ENV[rf.SNAPSHOT_ENV] = str(path)
+    _CHILD_ENV[rf.SNAPSHOT_ID_ENV] = snap["snapshot_id"]
     return {
         "snapshot_id": snap["snapshot_id"],
         "stats": snap["stats"],

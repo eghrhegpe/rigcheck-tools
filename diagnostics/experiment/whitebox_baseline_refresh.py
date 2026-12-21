@@ -35,10 +35,10 @@ import argparse
 import contextlib
 import io
 import json
-import subprocess
 from pathlib import Path
 
 from paths_hash import TOOL_REPO_ROOT, sha256_file
+from proc_io import git_text
 
 EXPERIMENT = "whitebox_baseline_refresh"
 import paths_hash as _ph
@@ -56,12 +56,7 @@ DETECTOR_FILES = (
 
 
 def _git_output(root, *args):
-    try:
-        return subprocess.check_output(
-            ["git", "-C", str(root), *args],
-            stderr=subprocess.DEVNULL, text=True).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
+    return git_text(root, *args, default=None)
 
 
 def detector_provenance(repo_root=None, g1gate_rev=None):

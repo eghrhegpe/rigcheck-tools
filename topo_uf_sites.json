@@ -41,6 +41,11 @@
    "line": 44
   },
   {
+   "site": "diagnostics/experiment/whitebox_label_sheet.py",
+   "func": "weld_seam_items.find",
+   "line": 477
+  },
+  {
    "site": "diagnostics/probes/bleed_diag.py",
    "func": "islands.find",
    "line": 78

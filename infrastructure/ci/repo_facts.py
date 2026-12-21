@@ -17,18 +17,19 @@ if _boot_ROOT not in _boot_sys.path:
     _boot_sys.path.insert(0, _boot_ROOT)
 
 from paths_hash import TOOL_REPO_ROOT, bytes_digest, text_digest  # noqa: E402
-from proc_io import read_json, git_text, git_text_raw, write_json  # noqa: E402
+from proc_io import git_text, git_text_raw, read_json, write_json  # noqa: E402
+from core.repo_facts import (  # noqa: E402
+    SCHEMA, SNAPSHOT_ENV, SNAPSHOT_ID_ENV, load_snapshot, repo_facts_for_current_worker,
+    snapshot_from_env, snapshot_id as _snapshot_id,
+)
 
 import ast
-import json
 import os
 import time
 import warnings
 from pathlib import Path
 
-SCHEMA = "repo_facts_v1"
-SNAPSHOT_ENV = "RIGCHECK_REPO_FACTS"
-AST_CACHE_TAG = "repo_facts_ast_v3"
+AST_CACHE_TAG = "repo_facts_ast_v4"
 _TEXT_SUFFIXES = {".py", ".md", ".txt", ".json", ".jsonl", ".yml", ".yaml", ".toml",
                   ".js", ".css", ".html", ".sh"}
 _SKIP_DIRS = {".git", ".gate_cache", "__pycache__", ".pytest_cache", ".mypy_cache"}
@@ -61,11 +62,15 @@ def _parse_python(src: str, rel: str) -> dict:
         pkg = module.rsplit(".", 1)[0]
     else:
         pkg = ""
-    imports = set()
+    # imports：与 code_index 旧扫描完全同口径（顶层模块名 + from 别名；相对导入不计），
+    # 供消费者迁移时逐项对照；module_imports：解析后的完整模块名，供依赖图使用。
+    imports_top = set()
+    module_imports = set()
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
-                imports.add(a.name)
+                imports_top.add(a.name.split(".")[0])
+                module_imports.add(a.name)
         elif isinstance(n, ast.ImportFrom):
             if n.level:
                 if n.level > 1:
@@ -76,13 +81,19 @@ def _parse_python(src: str, rel: str) -> dict:
                     base = pkg
                 target = (f"{base}.{n.module}" if base and n.module else (n.module or base)).strip(".")
                 if target:
-                    imports.add(target)
+                    module_imports.add(target)
                 for a in n.names:
                     if a.name != "*":
-                        imports.add(f"{target}.{a.name}".strip("."))
+                        module_imports.add(f"{target}.{a.name}".strip("."))
             elif n.module:
-                imports.add(n.module)
-    imports.discard("")
+                imports_top.add(n.module.split(".")[0])
+                module_imports.add(n.module)
+                for a in n.names:
+                    if a.name != "*":
+                        imports_top.add(a.name.split(".")[0])
+    imports_top.discard("")
+    module_imports.discard("")
+    stem = Path(rel).stem
     defs = []
     for n in tree.body:
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -93,7 +104,8 @@ def _parse_python(src: str, rel: str) -> dict:
     # 测试清单只对 tests/test_*.py 生成；信息从同一棵 AST 提取，不二次解析。
     test_info = None
     base = rel.rsplit("/", 1)[-1]
-    if rel.startswith("tests/") and base.startswith("test_") and base.endswith(".py"):
+    parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
+    if parent in ("", "tests") and base.startswith("test_") and base.endswith(".py"):
         classes = []
         functions = []
         for n in tree.body:
@@ -108,7 +120,8 @@ def _parse_python(src: str, rel: str) -> dict:
         has_main = any(
             isinstance(n, ast.If) and "_main_" in ast.dump(n.test) and "__name__" in ast.dump(n.test)
             for n in tree.body)
-        roots = {i.split(".", 1)[0] for i in imports}
+        roots = ({i.split(".", 1)[0] for i in imports_top}
+                 | {i.split(".", 1)[0] for i in module_imports})
         requires_blender = bool(roots & {"bpy", "bmesh", "mathutils"})
         test_info = {
             "path": rel,
@@ -120,7 +133,8 @@ def _parse_python(src: str, rel: str) -> dict:
         }
     return {
         "doc": doc,
-        "imports": sorted(imports),
+        "imports": sorted(i for i in imports_top if i != stem),
+        "module_imports": sorted(module_imports),
         "defs": defs,
         "test": test_info,
     }
@@ -211,15 +225,33 @@ def _resolve_import(mod: str, index: dict) -> str | None:
     return None
 
 
-def _snapshot_id(snapshot: dict) -> str:
-    core = {k: v for k, v in snapshot.items() if k not in ("snapshot_id", "created_at")}
-    blob = json.dumps(core, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return text_digest(blob, "sha1", short=20)
+class SnapshotUnstableError(RuntimeError):
+    """构建期间仓库持续变化，拒绝产出混合多个仓库状态的快照。"""
 
 
-def build_snapshot(root: Path | str = TOOL_REPO_ROOT, *, use_cache: bool = True) -> dict:
-    """采集一次仓库事实并返回可 JSON 序列化的不可变快照（不写盘）。"""
-    root = Path(root).resolve()
+class _SnapshotChanged(Exception):
+    pass
+
+
+def _quick_identity(root: Path) -> dict:
+    ident = _git_identity(root)
+    ident.pop("status", None)
+    return ident
+
+
+def _quick_file_sigs(root: Path) -> dict:
+    out = {}
+    for rel in _list_files(root):
+        try:
+            st = (root / rel).stat()
+        except OSError:
+            continue
+        if (root / rel).is_file():
+            out[rel] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    return out
+
+
+def _build_snapshot_once(root: Path, *, use_cache: bool = True) -> dict:
     identity = _git_identity(root)
     status = identity.pop("status", {})
     rel_files = _list_files(root)
@@ -228,6 +260,8 @@ def build_snapshot(root: Path | str = TOOL_REPO_ROOT, *, use_cache: bool = True)
         ent = _file_entry(root, rel, status)
         if ent is not None:
             inventory.append(ent)
+    initial_identity = {k: identity.get(k) for k in ("head", "branch", "dirty", "status_digest")}
+    initial_sigs = {e["path"]: (e["size"], e["mtime_ns"], e["ctime_ns"]) for e in inventory}
 
     from infrastructure.ci import gate_cache as gc
     if use_cache:
@@ -278,7 +312,7 @@ def build_snapshot(root: Path | str = TOOL_REPO_ROOT, *, use_cache: bool = True)
                 gc.facts_put(AST_CACHE_TAG, rel, meta_sig, facts)
         if "test" in facts and facts.get("test"):
             tests[rel] = facts["test"]
-        ast_facts[rel] = {k: facts.get(k) for k in ("doc", "imports", "defs")}
+        ast_facts[rel] = {k: facts.get(k) for k in ("doc", "imports", "module_imports", "defs")}
 
     if use_cache:
         gc.facts_flush()
@@ -287,7 +321,7 @@ def build_snapshot(root: Path | str = TOOL_REPO_ROOT, *, use_cache: bool = True)
     forward, reverse = {}, {}
     for rel, facts in ast_facts.items():
         deps = set()
-        for mod in facts.get("imports") or []:
+        for mod in facts.get("module_imports") or []:
             target = _resolve_import(mod, module_index)
             if target and target != rel:
                 deps.add(target)
@@ -317,6 +351,16 @@ def build_snapshot(root: Path | str = TOOL_REPO_ROOT, *, use_cache: bool = True)
             "resource_class": "heavy" if (tinfo.get("requires_blender") or w >= 3.0) else "light",
         }
 
+    # 构建前后一致性：采集期间别的进程改了文件/HEAD/状态 → 本次作废，外层重试。
+    post_identity = _quick_identity(root)
+    if post_identity != initial_identity:
+        raise _SnapshotChanged(f"仓库身份在采集期间变化：{initial_identity} -> {post_identity}")
+    post_sigs = _quick_file_sigs(root)
+    if post_sigs != initial_sigs:
+        changed = sorted(set(post_sigs) ^ set(initial_sigs) |
+                         {k for k in set(post_sigs) & set(initial_sigs) if post_sigs[k] != initial_sigs[k]})
+        raise _SnapshotChanged(f"文件在采集期间变化：{changed[:8]}")
+
     snapshot = {
         "schema": SCHEMA,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -341,33 +385,25 @@ def build_snapshot(root: Path | str = TOOL_REPO_ROOT, *, use_cache: bool = True)
     return snapshot
 
 
+def build_snapshot(root: Path | str = TOOL_REPO_ROOT, *, use_cache: bool = True,
+                   max_attempts: int = 2) -> dict:
+    """采集仓库事实；构建前后不一致则作废重试一次，仍不一致抛 SnapshotUnstableError。"""
+    root = Path(root).resolve()
+    attempts = max(1, int(max_attempts))
+    last = None
+    for _ in range(attempts):
+        try:
+            return _build_snapshot_once(root, use_cache=use_cache)
+        except _SnapshotChanged as exc:
+            last = exc
+    raise SnapshotUnstableError(str(last))
+
+
 def save_snapshot(snapshot: dict, path: Path | str) -> Path:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     write_json(p, snapshot)
     return p
-
-
-def load_snapshot(path: Path | str) -> dict:
-    snap = read_json(Path(path))
-    if not isinstance(snap, dict) or snap.get("schema") != SCHEMA:
-        raise ValueError(f"不是 {SCHEMA} 快照：{path}")
-    return snap
-
-
-def snapshot_from_env(env=None) -> dict | None:
-    """Worker 只读入口：只读 `RIGCHECK_REPO_FACTS` 指向的快照，绝不重建。"""
-    source = os.environ if env is None else env
-    raw = (source or {}).get(SNAPSHOT_ENV, "").strip()
-    if not raw:
-        return None
-    try:
-        snap = load_snapshot(raw)
-        if not isinstance(snap.get("identity"), dict) or not isinstance(snap.get("inventory"), dict):
-            return None
-        return snap
-    except (OSError, ValueError, TypeError):
-        return None
 
 
 def verify_snapshot(snapshot: dict, root: Path | str) -> tuple[bool, list[str]]:
@@ -380,6 +416,8 @@ def verify_snapshot(snapshot: dict, root: Path | str) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     if not isinstance(snapshot, dict) or snapshot.get("schema") != SCHEMA:
         return False, ["schema 不匹配或快照为空"]
+    if snapshot.get("root") and Path(snapshot["root"]).resolve() != root:
+        reasons.append(f"仓库根不一致：{snapshot.get('root')} -> {root}")
     expected_id = _snapshot_id(snapshot)
     if snapshot.get("snapshot_id") != expected_id:
         reasons.append("snapshot_id 与快照内容不一致（快照被篡改或半截读取）")
@@ -387,7 +425,7 @@ def verify_snapshot(snapshot: dict, root: Path | str) -> tuple[bool, list[str]]:
     cur_identity.pop("status", None)
     old_identity = dict(snapshot.get("identity") or {})
     old_identity.pop("status", None)
-    for key in ("head", "dirty", "status_digest"):
+    for key in ("head", "branch", "dirty", "status_digest"):
         if old_identity.get(key) != cur_identity.get(key):
             reasons.append(f"repository identity 变化：{key} {old_identity.get(key)!r} -> {cur_identity.get(key)!r}")
     old_files = {f["path"]: f for f in (snapshot.get("inventory") or {}).get("files") or []}
