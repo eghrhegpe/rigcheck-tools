@@ -156,7 +156,7 @@ jobs:
 
       - &three_deps
         name: 前端依赖（three 版本读 defect_viewer/THREE_VERSION；vendor/ 是 .gitignore 的本地件）
-        timeout-minutes: 5
+        timeout-minutes: 2
         run: |
           set -euo pipefail
           THREE_VERSION=$(cat main/_rigcheck/defect_viewer/THREE_VERSION | tr -d '[:space:]')
