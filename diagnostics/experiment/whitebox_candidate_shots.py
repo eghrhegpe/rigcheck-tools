@@ -23,7 +23,7 @@
   PART_ONLY（仅分件或局部邻域）/ UNLOCATED。
 - 输出 `manifest.json`、`index.md`（候选 ID 可点击跳到截图）和
   `labels_template.json`（含 candidate_ref/candidate_id/source_mesh_sha256/evidence_grade
-  及 label/annotator/review_status/reviewed_at/evidence/basis），填好后可传给
+  及 label/annotator/reviewer/review_status/reviewed_at/evidence/basis），填好后可传给
   `whitebox_label_sheet.py --labels`。
 - 不修改资产、旧报告、生产 if 规则与阈值；不改现有标注表。
 """
@@ -618,6 +618,7 @@ def build_label_template(manifest):
             "source_mesh_sha256": c.get("source_mesh_sha256"),
             "evidence_grade": c.get("evidence_grade"),
             "annotator": "",
+            "reviewer": "",
             "review_status": "pending",
             "reviewed_at": "",
             "evidence": evidence,

@@ -88,7 +88,7 @@ STAT_UNITS = {
     "CONTROL": "part",
 }
 ANNOTATION_FIELDS = ("candidate_ref", "candidate_id", "source_mesh_sha256",
-                     "evidence_grade", "annotator", "review_status",
+                     "evidence_grade", "annotator", "reviewer", "review_status",
                      "reviewed_at", "evidence", "basis")
 
 
