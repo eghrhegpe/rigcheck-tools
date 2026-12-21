@@ -6,7 +6,7 @@ from paths_hash import REPO_ROOT, TOOL_REPO_ROOT  # noqa: E402
 import registry  # noqa: E402  分层脚本定位唯一入口
 from pathlib import Path
 
-from proc_io import read_json, run_capture  # noqa: E402
+from proc_io import atomic_write_bytes, read_json, run_capture  # noqa: E402
 from infrastructure.registry import slots
 from infrastructure.registry.blender_path import find_blender, blender_argv  # 唯一实现（blender_path.py）
 import argparse, array, base64, copy, glob, io, json, os, subprocess, sys, re, time, threading, shutil, uuid
@@ -1112,10 +1112,7 @@ def _obj_preview_png(adir, canonical, src):
     body = render_obj_preview(src)
     try:
         os.makedirs(d, exist_ok=True)
-        tmp = fp + f".{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(tmp, "wb") as fh:
-            fh.write(body)
-        os.replace(tmp, fp)
+        atomic_write_bytes(fp, body)
     except OSError as e:
         _oplog("obj-preview cache write failed: %s", e)
     return body
