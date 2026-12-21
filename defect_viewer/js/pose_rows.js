@@ -39,3 +39,24 @@ export function poseMatches(hay, over, q, overOnly = false) {
   const needle = String(q || '').trim().toLowerCase();
   return !needle || String(hay || '').toLowerCase().includes(needle);
 }
+
+
+/* 证据定位记录（part/bone/deg）→ 当前 defect 读数里匹配的姿态下标；-1 表示未找到。 */
+export function matchEvidencePose(poses, row) {
+  const bone = String((row && row.bone) || '');
+  if (!bone || !Array.isArray(poses) || !poses.length) return -1;
+  const deg = row && typeof row.deg === 'number' ? row.deg : null;
+  const candidates = [];
+  poses.forEach((p, i) => {
+    if (!p) return;
+    const bones = Array.isArray(p.bones) ? p.bones : [];
+    if (!bones.includes(bone) && p.bone !== bone) return;
+    const pd = typeof p.deg === 'number' ? p.deg : null;
+    const exact = deg == null || pd == null || Math.abs(pd - deg) < 1e-6;
+    const abs = deg != null && pd != null && Math.abs(Math.abs(pd) - Math.abs(deg)) < 1e-6;
+    if (exact || abs) candidates.push({ i, exact, mm: p.max_mm || 0 });
+  });
+  if (!candidates.length) return -1;
+  candidates.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (b.mm - a.mm) || (a.i - b.i));
+  return candidates[0].i;
+}

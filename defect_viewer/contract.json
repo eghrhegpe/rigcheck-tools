@@ -344,7 +344,10 @@
     "vw-pose-formal": "姿态证据：正式判词层（门禁权威）",
     "vw-pose-shadow": "姿态证据：影子观察层（observation only，不改正式判词）",
     "vw-pose-localization": "姿态证据：定位证据层（最坏部位/骨/角度）",
-    "vw-pose-next": "姿态证据卡片下一步操作提示（缺失/部分/完整三态）"
+    "vw-pose-next": "姿态证据卡片下一步操作提示（缺失/部分/完整三态）",
+    "vw-pose-identity": "姿态证据卡身份与版本核对条（同资产/版本匹配状态）",
+    "vw-pose-samples": "姿态证据卡保留样本独立区域",
+    "vw-pose-loc-btn": "姿态证据卡的定位按钮（点击进入 3D 定位）"
   },
   "url_params": {
     "_doc": "可寻址的 URL 查询参数。改 URL = 改视图状态，脚本可据此直接落到指定读数与姿态。",
@@ -381,7 +384,8 @@
       "json": "snapshot 的 JSON 字符串",
       "setPose": "程序化选姿态并写回 URL",
       "testids": "活 DOM 全部 testid 列表",
-      "g1Evidence": "读取当前模型的 G1 证据核验结果（verdict/usable/src_sha/face_count/reason）"
+      "g1Evidence": "读取当前模型的 G1 证据核验结果（verdict/usable/src_sha/face_count/reason）",
+      "evidenceLocate": "读取最近一次姿态证据点击定位的结果（资产/版本/匹配姿态/HUD 状态）"
     },
     "globals": {
       "__viewerReady": "首屏完成标志（boolean）",

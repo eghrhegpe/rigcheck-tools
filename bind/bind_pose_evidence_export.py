@@ -12,6 +12,7 @@
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import sys
@@ -57,7 +58,16 @@ def _shadow_localization(shadow):
     return rows
 
 
-def build_evidence(asset_id, label, gate_doc, shadow_doc=None):
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def build_evidence(asset_id, label, gate_doc, shadow_doc=None, asset_dir=None,
+                   source_path=None, geo_hash=None):
     base_g6 = (gate_doc or {}).get("g6") or {}
     sh_g6 = (shadow_doc or gate_doc or {}).get("g6") or {}
     base_v = base_g6.get("verdict")
@@ -91,10 +101,21 @@ def build_evidence(asset_id, label, gate_doc, shadow_doc=None):
         "shadow_never_changes_formal_verdict": True,
         "layers": ["formal", "shadow", "localization", "shadow_localization"],
     }
+    asset_meta = {"id": asset_id, "label": label}
+    if asset_dir:
+        asset_meta["dir"] = asset_dir
+    if source_path or geo_hash:
+        version = {}
+        if source_path:
+            version["source_file"] = os.path.basename(source_path)
+            version["source_sha256"] = _sha256_file(source_path)
+        if geo_hash:
+            version["geo_hash"] = geo_hash
+        asset_meta["version"] = version
     doc = {
-        "schema": SCHEMA, "tool_rev": 1,
+        "schema": SCHEMA, "tool_rev": 2,
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        "asset": {"id": asset_id, "label": label},
+        "asset": asset_meta,
         "formal": formal, "shadow": shadow,
         "localization": _localization_from_parts(base_g6),
         "shadow_localization": _shadow_localization(sh) if enabled else [],
@@ -109,12 +130,18 @@ def main(argv=None):
     ap.add_argument("--label", default="")
     ap.add_argument("--gate", required=True, help="shadow 关闭的 G6 JSON")
     ap.add_argument("--shadow", default="", help="可选：shadow 开启的 G6 JSON")
+    ap.add_argument("--asset-dir", default="", help="可选：资产库目录名（与 Viewer status.dir 对拍）")
+    ap.add_argument("--source", default="", help="可选：实际扫描的 .blend，写入来源 sha256 绑定版本")
+    ap.add_argument("--geo-hash", default="", help="可选：清单里的几何去重指纹")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     gate_doc = _read(a.gate)
     shadow_doc = _read(a.shadow) if a.shadow else None
     try:
-        doc = build_evidence(a.asset_id, a.label or a.asset_id, gate_doc, shadow_doc)
+        doc = build_evidence(a.asset_id, a.label or a.asset_id, gate_doc, shadow_doc,
+                             asset_dir=a.asset_dir or None,
+                             source_path=a.source or None,
+                             geo_hash=a.geo_hash or None)
     except ValueError as e:
         print("POSE-EVIDENCE 拒绝导出：%s" % e)
         return 2

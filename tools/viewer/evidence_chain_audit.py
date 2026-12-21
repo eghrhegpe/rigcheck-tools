@@ -32,6 +32,13 @@ def classify_pose_evidence(ev):
         return "partial", ["formal_verdict_missing"]
     if formal.get("is_formal_authority") is not True:
         reasons.append("formal_not_authority")
+    asset = ev.get("asset") or {}
+    if not asset.get("id"):
+        reasons.append("asset_id_missing")
+    ver = asset.get("version") or {}
+    sha = ver.get("source_sha256") if isinstance(ver, dict) else None
+    if not (isinstance(sha, str) and len(sha) == 64):
+        reasons.append("source_version_missing")
     shadow = ev.get("shadow")
     if not isinstance(shadow, dict) or shadow.get("observation_only") is not True:
         reasons.append("shadow_missing_or_not_observation_only")
@@ -69,6 +76,7 @@ def audit_coverage(manifest, evidence_by_id):
         "characters": len(chars), "character_names": chars,
         "evidence_states": states,
         "evidence_complete_rate": round(states["complete"] / total, 4) if total else None,
+        "version_bound": sum(1 for r in rows if "source_version_missing" not in r["reasons"]),
         "rows": rows,
     }
 

@@ -37,3 +37,27 @@
 .pose-evidence-verdict { font-weight: 700; margin: .2rem 0; }
 .pose-evidence-note { color: var(--muted); font-size: .8rem; }
 .pose-evidence-list { margin: .25rem 0 0; padding-left: 1.1rem; font-size: .82rem; }
+
+/* 姿态证据四区：身份/版本条、样本区、可点击定位按钮与下一步入口 */
+.pose-evidence-identity {
+  margin: 0 0 .4rem; padding: .35rem .55rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel-2); font-size: .8rem; color: var(--tx);
+}
+.pose-evidence-identity.warn { border-color: var(--amber); color: var(--amber); }
+.pose-evidence-loc, .pose-evidence-next {
+  min-height: 36px; text-align: left; font: inherit; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); color: var(--tx);
+}
+.pose-evidence-loc { width: 100%; padding: .3rem .5rem; margin: .15rem 0; font-size: .82rem; }
+.pose-evidence-next {
+  display: block; width: 100%; margin-top: .65rem; padding: .5rem .65rem;
+  border-color: var(--accent); background: var(--accent-soft); font-weight: 690;
+}
+.pose-evidence-loc:hover, .pose-evidence-next:hover { background: var(--accent-soft); }
+.pose-evidence-loc:focus-visible, .pose-evidence-next:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.evidence-locate-hud {
+  position: absolute; left: 12px; bottom: 12px; z-index: 5; max-width: 70%;
+  padding: .45rem .6rem; border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  background: rgba(15,18,24,.92); color: var(--tx); font-size: .82rem; white-space: pre-line;
+}
+.evidence-locate-hud.warn { border-color: var(--amber); color: var(--amber); }

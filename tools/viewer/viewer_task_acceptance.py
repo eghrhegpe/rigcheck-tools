@@ -154,8 +154,30 @@ def _setup_fixture(viewer: vb.TempViewer, repo: Path):
     viewer.fixture.mkdir(parents=True)
     sp = viewer.reports / "status.json"
     st = json.loads(sp.read_text(encoding="utf-8"))
+    fixture_sha = "e" * 64
     for a in st["assets"]:
         a["files"] = {"glb": {"raw": f"rigcheck-dist/{a['dir']}/默认/{a['dir']}.glb"}}
+    small = viewer.assets["small"]["asset"]
+    srec = next(a for a in st["assets"] if a["dir"] == small)
+    srec["asset_id"] = small
+    srec["files"]["blend"] = {"exists": True, "freeze_sha": fixture_sha}
+    srec["pose_evidence"] = {
+        "schema": "pose_evidence_v1", "tool_rev": 2,
+        "asset": {"id": small, "dir": small, "label": small,
+                  "version": {"source_file": "fixture.blend", "source_sha256": fixture_sha,
+                              "geo_hash": "fixturegeo"}},
+        "formal": {"verdict": "FAIL CLOTH", "is_formal_authority": True,
+                   "worst": {"cloth": {"p999": 81.1, "max": 83.2, "part": "body"}}},
+        "shadow": {"enabled": True, "observation_only": True, "mode": "risk",
+                   "verdict_shadow": "FAIL CLOTH", "new_class_fail": [], "delta_p999": {},
+                   "extra_poses": 12, "impact": "observation_only_never_changes_formal_verdict_or_exit_code"},
+        "localization": [{"part": "body", "class": "cloth", "p999": 81.1,
+                          "bone": "upperarm_L", "deg": 45.0, "spike_rate": 0.1}],
+        "shadow_localization": [],
+        "isolation": {"formal_equal_when_shadow_on": True,
+                      "shadow_never_changes_formal_verdict": True,
+                      "layers": ["formal", "shadow", "localization", "shadow_localization"]},
+    }
     write_json(sp, st)
     src = repo / "testdata" / "viewer_fixture" / "defect" / "千恋万花-丛雨" / "defect_congyu_sym_animated.json"
     raw = json.loads(src.read_text(encoding="utf-8"))
@@ -259,8 +281,11 @@ async def _obs(cdp):
       href: location.href,
       asset: (document.getElementById('gasset') || {}).value || '',
       snap: (() => { const s = window.__V && window.__V.snapshot && window.__V.snapshot();
-        return s ? {asset:s.asset, tab:s.tab, sel_pose:s.sel_pose, visible:s.visible,
+        return s ? {asset:s.asset, tab:s.tab, dtab:s.dtab, sel_pose:s.sel_pose, visible:s.visible,
                     edges_listed:s.edges_listed, edges_total:s.edges_total} : null; })(),
+      evidenceLocate: (window.__V && window.__V.evidenceLocate) ? window.__V.evidenceLocate() : null,
+      locateHud: (() => { const h = document.getElementById('evidenceLocateHud');
+        return h ? {hidden:h.hidden, text:(h.innerText || '').slice(0, 260)} : null; })(),
       dSummary: ((document.getElementById('dSummary') || {}).innerText || '').slice(0, 300),
       dWarn: (() => { const w = document.getElementById('dWarn');
         return w ? {hidden:w.hidden, bad:w.classList.contains('bad'), text:(w.innerText || '').slice(0, 160)} : null; })(),
@@ -394,6 +419,70 @@ async def task_locate_defect(viewer, data_file, shots: Path):
         ok = all(checks.values()) and not (marks.get("errors") or [])
         return _rec(name, ok, [f"在报告首屏点击超线姿态行 #{idx} 进入 3D 定位"], duration, interaction,
                     obs, marks, [str(shot)], checks)
+
+    return await _page(viewer, url, run)
+
+
+async def task_locate_pose_evidence(viewer, shots: Path):
+    name = "locate_pose_evidence"
+    asset = viewer.assets["small"]["asset"]
+    url = f"http://127.0.0.1:{viewer.port}/_rigcheck/defect_viewer/?asset={quote(asset)}"
+
+    async def run(cdp):
+        await _wait_mark(cdp, "boot")
+        await cdp.wait("!!document.querySelector('[data-testid=\"vw-pose-loc-btn\"]')", 10000)
+        before = await vb._eval_json(cdp, """(() => {
+          const card = document.querySelector('[data-testid="vw-pose-evidence"]');
+          if (!card) return {};
+          const id = card.querySelector('[data-testid="vw-pose-identity"]');
+          const regions = [...card.children].map(c => c.dataset.testid)
+            .filter(t => t && t !== 'vw-pose-identity');
+          return {regions, sameAsset: id && id.dataset.sameAsset,
+            versionMatch: id && id.dataset.versionMatch,
+            text: (card.innerText || '').replace(/\\s+/g, ' ').slice(0, 500)};
+        })()""") or {}
+        await vb._eval_json(cdp, "document.querySelector('[data-testid=\"vw-pose-loc-btn\"]').scrollIntoView({block:'center'})")
+        await asyncio.sleep(0.2)
+        shot_before = shots / f"{name}_before.png"
+        await cdp.shot(str(shot_before))
+        t0 = await vb._eval_json(cdp, "performance.now()")
+        clicked = await _click(cdp, '[data-testid="vw-pose-loc-btn"]')
+        located = await cdp.wait(
+            "(() => { const s = window.__V && window.__V.evidenceLocate && window.__V.evidenceLocate();"
+            " return !!(s && s.matched); })()", 20000)
+        await asyncio.sleep(0.35)
+        t1 = await vb._eval_json(cdp, "performance.now()")
+        obs = await _obs(cdp)
+        marks = await _marks(cdp)
+        shot = shots / f"{name}.png"
+        await cdp.shot(str(shot))
+        loc = obs.get("evidenceLocate") or {}
+        hud = obs.get("locateHud") or {}
+        snap = obs.get("snap") or {}
+        dur = (t1 - t0) if isinstance(t0, (int, float)) and isinstance(t1, (int, float)) else None
+        checks = {
+            "four_regions": before.get("regions") == [
+                "vw-pose-formal", "vw-pose-samples", "vw-pose-localization", "vw-pose-next"],
+            "samples_separate_unknown": "保留样本：未提供（未知）" in before.get("text", ""),
+            "identity_same_asset_version": (before.get("sameAsset") == "true"
+                                           and before.get("versionMatch") == "true"),
+            "clicked": bool(clicked),
+            "locate_matched": bool(located) and loc.get("matched") is True and loc.get("matched_pose") == 0,
+            "same_bone_part_deg": (loc.get("bone") == "upperarm_L" and loc.get("part") == "body"
+                                   and loc.get("deg") == 45.0),
+            "same_asset_version_verified": (loc.get("asset_match") is True
+                                            and loc.get("version_match") is True),
+            "entered_3d_stage": (obs.get("stageHidden") is False and obs.get("tab3dOn") is True
+                                 and snap.get("tab") == "defect" and snap.get("dtab") == "3d"
+                                 and snap.get("sel_pose") == 0),
+            "camera_focused": loc.get("focus") is True,
+            "hud_visible": (hud.get("hidden") is False and "证据定位：body" in hud.get("text", "")
+                            and "同资产：✓" in hud.get("text", "") and "版本：✓" in hud.get("text", "")),
+            "deform_overlay_present": ((snap.get("visible") or {}).get("deform", 0) > 0),
+        }
+        ok = all(checks.values()) and not (marks.get("errors") or [])
+        return _rec(name, ok, ["在概览四区证据卡点击可定位证据", "进入同资产同版本 3D 并聚焦匹配姿态"],
+                    dur, dur, obs, marks, [str(shot_before), str(shot)], checks)
 
     return await _page(viewer, url, run)
 
@@ -675,6 +764,7 @@ async def run_acceptance(models, repo: Path, shots_dir: Path):
         tasks = [
             ("open_failure_report", lambda: task_open_failure_report(viewer, data_file, shots_dir)),
             ("locate_defect", lambda: task_locate_defect(viewer, data_file, shots_dir)),
+            ("locate_pose_evidence", lambda: task_locate_pose_evidence(viewer, shots_dir)),
             ("switch_asset", lambda: task_switch_asset(viewer, data_file, shots_dir)),
             ("switch_variant", lambda: task_switch_variant(viewer, shots_dir)),
             ("stale_evidence", lambda: task_stale_evidence(viewer, data_file, shots_dir)),

@@ -37,7 +37,7 @@ import { pickUvPreviewVariant } from './js/uv_preview.js';
 import { createUvPane } from './js/uv.js';
 import { createTexturePane } from './js/texture.js';
 import { poseChartHtml } from './js/pose_chart.js';
-import { poseOrder, poseRowView, poseMatches } from './js/pose_rows.js';
+import { poseOrder, poseRowView, poseMatches, matchEvidencePose } from './js/pose_rows.js';
 import { statsRows, statsRowHtml } from './js/stats_rows.js';
 import { seamSummary, poseSummary, gateSummary } from './js/defect_summary.js';
 import { groupSources, sourceTag, groupLabel, sourceCard } from './js/source_picker.js';
@@ -1213,6 +1213,7 @@ document.querySelectorAll('#rail button[data-tab]').forEach(b => b.onclick = () 
 }
 
 let setAsset = () => {}, gotoDefect = () => {}, openRefImg = () => {}, postPath = () => {};
+let evidenceLocateState = null;
 let renderUVPane, renderTexturePane;
 let refreshStatHook = null;   // 模块级写操作（立绘晋升）回调 apiOK 块里的重渲染
 let renderSourcesHook = () => {};   // 同上：renderSources 定义在 if (apiOK) {} 块里，块作用域，模块级 switchData 够不着
@@ -1700,6 +1701,7 @@ const renderHome = createHomePane({
   assetVisual: a => assetVisual(a), assetBudgetHtml: () => assetBudgetHtml(),
   showPane: (...a) => showPane(...a), gotoDefect: (...a) => gotoDefect(...a),
   togglePanel: (...a) => togglePanel(...a), setPageTab: (...a) => setPageTab(...a),
+  locatePoseEvidence: (...a) => locatePoseEvidence(...a),
 });
 
 /* 模块级状态集中写在初始化之前，一眼能看完。 */
@@ -3950,6 +3952,91 @@ function focusWorst(p) {
   aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
 }
 
+/* 姿态证据卡点击定位：同资产/版本核对 → 切到本资产 defect 3D → 选匹配姿态并聚焦主骨边。 */
+function evidenceAssetMatch(ev, asset) {
+  const ea = (ev && ev.asset) || {};
+  if (ea.dir && asset && asset.dir) return ea.dir === asset.dir;
+  const id = ea.id || '';
+  if (!id) return null;
+  if (asset && asset.asset_id) return id === asset.asset_id;
+  if (asset && asset.dir) return id === asset.dir;
+  return null;
+}
+function evidenceVersionMatch(ev, asset) {
+  const sha = (ev && ev.asset && ev.asset.version && ev.asset.version.source_sha256) || '';
+  const cur = (asset && asset.files && ((asset.files.blend && asset.files.blend.freeze_sha)
+    || (asset.files.glb && asset.files.glb.freeze_sha))) || '';
+  if (!sha || !cur) return null;
+  return sha === cur;
+}
+function focusEvidencePose(p, bone) {
+  const edges = Array.isArray(p && p.edges) ? p.edges : [];
+  const pick = edges.find(r => Array.isArray(r) && (r[3] === bone
+    || (typeof r[4] === 'string' && r[4] === bone))) || edges[0];
+  if (!pick || !pos || !pos.length) return false;
+  const mid = new THREE.Vector3((pos[pick[0] * 3] + pos[pick[1] * 3]) / 2,
+    (pos[pick[0] * 3 + 1] + pos[pick[1] * 3 + 1]) / 2,
+    (pos[pick[0] * 3 + 2] + pos[pick[1] * 3 + 2]) / 2);
+  aim(camera, controls, center.clone().lerp(mid, .55), radius * 1.75);
+  return true;
+}
+function updateEvidenceLocateHud(st) {
+  const vp = $('viewport');
+  if (!vp) return;
+  let hud = $('evidenceLocateHud');
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.id = 'evidenceLocateHud';
+    hud.setAttribute('role', 'status');
+    vp.append(hud);
+  }
+  hud.hidden = !(st && st.matched);
+  hud.className = 'evidence-locate-hud' + (st && st.version_match === false ? ' warn' : '');
+  if (!st || !st.matched) { hud.textContent = ''; return; }
+  const yes = v => (v === true ? '✓' : (v === false ? '✗' : '未知'));
+  hud.textContent = `证据定位：${st.part} · ${st.bone} ${st.deg ?? '—'}° · 姿态 #${st.matched_pose}\n`
+    + `同资产：${yes(st.asset_match)} · 版本：${st.version_match === false ? '✗ 不一致' : yes(st.version_match)}`;
+}
+async function locatePoseEvidence(ev, row) {
+  if (!curAsset || !row) return {ok: false, reason: 'no_asset_or_row', matched: false};
+  const assetMatch = evidenceAssetMatch(ev, curAsset);
+  const versionMatch = evidenceVersionMatch(ev, curAsset);
+  const locate = {ok: false, matched: false, part: row.part, bone: row.bone, deg: row.deg,
+    asset_match: assetMatch, version_match: versionMatch, matched_pose: -1, focus: false,
+    asset: curAsset.dir, version_checked: !!versionMatch || versionMatch === false};
+  evidenceLocateState = locate;
+  if (assetMatch === false) {
+    locate.reason = 'asset_mismatch';
+    updateEvidenceLocateHud(locate);
+    toast('证据不属于当前资产，拒绝定位');
+    return locate;
+  }
+  const meta = (metas || []).find(m => m.file === DATA);
+  if (!DATA || !meta || meta.asset !== curAsset.dir || !D.poses || !D.poses.length) {
+    const hit = matchAssetDefect(curAsset, 'defect_');
+    if (hit.meta) await switchData(hit.meta.file, { tab: 'defect' });
+  }
+  showPane('defect');
+  setDefectTab('3d');
+  const idx = matchEvidencePose(D.poses, row);
+  locate.matched_pose = idx;
+  if (idx < 0) {
+    locate.reason = 'pose_not_found';
+    updateEvidenceLocateHud(locate);
+    toast(`未在形变读数中找到匹配姿态：${row.bone} ${row.deg ?? '—'}°`);
+    return locate;
+  }
+  selectPose(idx);
+  locate.focus = focusEvidencePose(D.poses[idx], row.bone);
+  locate.matched = true;
+  locate.ok = true;
+  evidenceLocateState = locate;
+  updateEvidenceLocateHud(locate);
+  toast(`证据定位：${row.part} · ${row.bone} ${row.deg ?? '—'}°，姿态 #${idx}`
+    + (versionMatch === false ? '（版本未与当前登记件对齐）' : ''));
+  return locate;
+}
+
 /* 开关只注册一次；闭包读最新绑定，换数据不用重挂。 */
 $('tMesh').onchange = e => { if (mesh) mesh.visible = e.target.checked; };
 document.querySelectorAll('input[name="dmode"]').forEach(r => r.onchange = () => setDMode(r.value));
@@ -4303,6 +4390,7 @@ window.__V = {
     faces: D.g1_finding ? D.g1_finding.where.faces : [],
     reason: D.g1_evidence.local_reason || D.g1_evidence.reason || '',
   } : null),
+  evidenceLocate: () => (evidenceLocateState ? {...evidenceLocateState} : null),
 };
 
 /* 首屏：数据到了再建数据层，之后换读数走 switchData。 */

@@ -5,6 +5,7 @@ from tools.viewer import evidence_chain_audit as au
 
 def _ev(verdict="FAIL CLOTH"):
     return {"schema": "pose_evidence_v1",
+            "asset": {"id": "a", "dir": "角色甲", "version": {"source_file": "a.blend", "source_sha256": "a" * 64}},
             "formal": {"verdict": verdict, "is_formal_authority": True},
             "shadow": {"enabled": True, "observation_only": True, "new_class_fail": ["skin"]},
             "localization": [{"part": "outfit", "p999": 5.0}],
@@ -18,6 +19,9 @@ class TestEvidenceChainAudit(unittest.TestCase):
         self.assertEqual(au.classify_pose_evidence({"schema": "pose_evidence_v1"})[0], "partial")
         partial = _ev(); partial["localization"] = []
         self.assertEqual(au.classify_pose_evidence(partial)[0], "partial")
+        nover = _ev(); nover.pop("asset")
+        self.assertEqual(au.classify_pose_evidence(nover)[0], "partial")
+        self.assertIn("source_version_missing", au.classify_pose_evidence(nover)[1])
         self.assertEqual(au.classify_pose_evidence(_ev())[0], "complete")
 
     def test_coverage_counts_real_manifest_rows(self):

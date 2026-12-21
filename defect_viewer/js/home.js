@@ -171,7 +171,11 @@ export function createHomePane(ctx) {
       const host = document.createElement('div');
       host.className = 'home-pose-evidence';
       body.append(host);
-      renderPoseEvidence(host, a.pose_evidence);
+      renderPoseEvidence(host, a.pose_evidence, {
+        assetId: a.asset_id || '', assetDir: a.dir || '',
+        blendSha: a.files?.blend?.freeze_sha || a.files?.glb?.freeze_sha || '',
+        onLocate: (row, i) => ctx.locatePoseEvidence?.(a.pose_evidence, row, i),
+      });
     }
     if (pointerOff && !canSwitch) $('homeSource').onclick = ctx.openSources;
     if (canSwitch) $('homeSwitch').onclick = () => ctx.setOutfit(pointerOutfit);

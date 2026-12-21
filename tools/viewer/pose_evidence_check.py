@@ -34,6 +34,18 @@ def validate(doc):
         problems.append("shadow_impact_text_missing")
     if iso.get("shadow_never_changes_formal_verdict") is not True:
         problems.append("isolation_flag_missing")
+    asset = doc.get("asset") or {}
+    version = asset.get("version") if isinstance(asset, dict) else None
+    if version is not None:
+        if not isinstance(version, dict):
+            problems.append("asset_version_not_object")
+        else:
+            sha = version.get("source_sha256")
+            if sha is not None and (not isinstance(sha, str) or len(sha) != 64
+                                    or any(c not in "0123456789abcdef" for c in sha)):
+                problems.append("asset_source_sha256_invalid")
+            if sha is not None and not version.get("source_file"):
+                problems.append("asset_source_file_missing")
     if doc.get("schema") == "pose_evidence_v1":
         if iso.get("formal_equal_when_shadow_on") is False:
             problems.append("formal_changed_when_shadow_on")

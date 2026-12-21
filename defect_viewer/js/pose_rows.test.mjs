@@ -1,7 +1,7 @@
 // pose_rows.js 的 node 单测（2026-12-06）：纯计算，无 DOM / 无服务。
 // 锁三件事：①按 max_mm 降序且同值稳定（原始下标不变）②分档阈值左闭右开
 // ③行字段只做搬运，不改数值（ratio/over/seamN/主骨）。
-import { poseOrder, poseBandIndex, poseBandBg, poseRowView, poseMatches, POSE_BAND_EDGES } from './pose_rows.js';
+import { poseOrder, poseBandIndex, poseBandBg, poseRowView, poseMatches, matchEvidencePose, POSE_BAND_EDGES } from './pose_rows.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, label) => {
@@ -66,6 +66,20 @@ const pose = (o = {}) => ({ label: 'p', max_mm: 10, over: 3, seam: [], bones: []
   ok(poseMatches('Stand_A', 1, '', true), 'overOnly 只看超线：>0 放行');
   ok(!poseMatches('Walk', 3, 'stand', true), 'overOnly 与文本同时满足才放行');
   ok(poseMatches('  Stand  ', 0, '  sTaNd ', false), '查询两端空格忽略');
+}
+
+// ---- ⑤ 证据定位：骨+角度匹配，优先同号/高形变 ----
+{
+  const poses = [
+    pose({ bone: 'DEF-thigh.R', bones: ['DEF-thigh.R'], deg: -60, max_mm: 20 }),
+    pose({ bone: 'DEF-thigh.R', bones: ['DEF-thigh.R'], deg: 60, max_mm: 81 }),
+    pose({ bone: 'DEF-thigh.L', bones: ['DEF-thigh.L'], deg: 60, max_mm: 99 }),
+  ];
+  ok(matchEvidencePose(poses, { bone: 'DEF-thigh.R', deg: 60 }) === 1, '同骨同号角度命中且优先正号');
+  ok(matchEvidencePose(poses, { bone: 'DEF-thigh.R', deg: -60 }) === 0, '负角度命中对应姿态');
+  ok(matchEvidencePose(poses, { bone: 'DEF-spine', deg: 60 }) === -1, '骨不匹配返回 -1，不蹭其他骨');
+  ok(matchEvidencePose(poses, { bone: 'DEF-thigh.R' }) === 1, '证据缺角度时取该骨最大形变姿态');
+  ok(matchEvidencePose([], { bone: 'DEF-thigh.R', deg: 60 }) === -1, '空姿态表返回 -1');
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

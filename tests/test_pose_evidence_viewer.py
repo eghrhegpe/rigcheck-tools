@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import os
+import tempfile
 import unittest
 from bind import bind_pose_evidence_export as pe
 from tools.viewer import pose_evidence_check as chk
@@ -16,6 +18,23 @@ class TestPoseEvidenceViewer(unittest.TestCase):
         self.assertIn("shadow_not_observation_only", chk.validate(doc))
         self.assertIn("shadow_verdict_without_enabled", chk.validate(
             {**doc, "shadow": {**doc["shadow"], "enabled": False}}))
+
+    def test_version_binding_and_invalid_sha(self):
+        gate = {"g6": {"verdict": "FAIL CLOTH", "worst": {}, "parts": []}}
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "scan.blend")
+            with open(src, "wb") as f:
+                f.write(b"blend-source")
+            doc = pe.build_evidence("a", "甲", gate, asset_dir="角色甲",
+                                    source_path=src, geo_hash="abc123")
+            ver = doc["asset"]["version"]
+            self.assertEqual(ver["source_file"], "scan.blend")
+            self.assertEqual(len(ver["source_sha256"]), 64)
+            self.assertEqual(ver["geo_hash"], "abc123")
+            self.assertEqual(doc["asset"]["dir"], "角色甲")
+            self.assertEqual(chk.validate(doc), [])
+            bad = {**doc, "asset": {**doc["asset"], "version": {**ver, "source_sha256": "xyz"}}}
+            self.assertIn("asset_source_sha256_invalid", chk.validate(bad))
 
 
 if __name__ == "__main__":
