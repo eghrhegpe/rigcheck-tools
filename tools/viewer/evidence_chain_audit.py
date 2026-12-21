@@ -344,6 +344,47 @@ def status_source_issue(srec, ev):
     return "status_source_mismatch:%s:%s_not_in_status_files" % (kind, sha[:12] or "missing")
 
 
+def _three_way_row(aid, viewer_ev, asset_doc, srec, library_root):
+    """核对单个资产的三方证据、登记源件 SHA/文件与来源告警。"""
+    adir = ((viewer_ev or {}).get("asset") or {}).get("dir") or ""
+    asset_ev = evidence_for_asset(asset_doc, aid) if asset_doc is not None else None
+    status_ev = evidence_for_asset(srec, aid)
+    r = compare_three(asset_ev, status_ev, viewer_ev)
+    reg_issue = registered_source_issue(asset_doc, viewer_ev)
+    st_issue = status_source_issue(srec, viewer_ev) if status_ev is not None else ""
+    verdict = r["verdict"]
+    problems = list(r["problems"])
+    if reg_issue:
+        problems.append(reg_issue)
+        if verdict == "CONSISTENT":
+            verdict = "MISMATCH"
+    if st_issue:
+        problems.append(st_issue)
+        if verdict == "CONSISTENT":
+            verdict = "MISMATCH" if st_issue.startswith("status_source_mismatch") else "UNKNOWN"
+    kind = version_kind(((viewer_ev or {}).get("asset") or {}).get("version") or {})
+    prov = registered_source_provenance(asset_doc, library_root, kind) if asset_doc is not None else []
+    warns = provenance_warnings(asset_doc, library_root, kind) if asset_doc is not None else []
+    unknown_reasons = []
+    if verdict == "UNKNOWN":
+        if asset_doc is None:
+            unknown_reasons.append("asset_dir_unregistered")
+        if not srec:
+            unknown_reasons.append("status_dir_missing")
+        elif status_ev is None:
+            unknown_reasons.append("status_evidence_missing")
+        if asset_doc is not None and asset_ev is None:
+            unknown_reasons.append("asset_evidence_missing")
+    return {"asset_id": aid, "asset_dir": adir, "verdict": verdict,
+            "states": r["states"], "problems": problems,
+            "unknown_reasons": unknown_reasons,
+            "registered_source_ok": (not reg_issue) if asset_doc is not None and asset_doc.get("files") else None,
+            "registered_dir": asset_doc is not None,
+            "status_registered": bool(srec),
+            "registered_source_files": prov,
+            "provenance_warnings": warns}
+
+
 def audit_three_way(ev_by_id, library_root="", status_path=""):
     status_map = _load_status_map(status_path)
     asset_docs = {}
@@ -352,48 +393,11 @@ def audit_three_way(ev_by_id, library_root="", status_path=""):
         adir = ((viewer_ev or {}).get("asset") or {}).get("dir") or ""
         if adir not in asset_docs:
             asset_docs[adir] = _load_asset_doc(library_root, adir)
-        asset_doc = asset_docs[adir]
-        asset_ev = evidence_for_asset(asset_doc, aid) if asset_doc is not None else None
-        srec = status_map.get(adir) or {}
-        status_ev = evidence_for_asset(srec, aid)
-        r = compare_three(asset_ev, status_ev, viewer_ev)
-        reg_issue = registered_source_issue(asset_doc, viewer_ev)
-        st_issue = status_source_issue(srec, viewer_ev) if status_ev is not None else ""
-        verdict = r["verdict"]
-        problems = list(r["problems"])
-        if reg_issue:
-            problems.append(reg_issue)
-            if verdict == "CONSISTENT":
-                verdict = "MISMATCH"
-        if st_issue:
-            problems.append(st_issue)
-            if verdict == "CONSISTENT":
-                verdict = "MISMATCH" if st_issue.startswith("status_source_mismatch") else "UNKNOWN"
-        kind = version_kind(((viewer_ev or {}).get("asset") or {}).get("version") or {})
-        prov = registered_source_provenance(asset_doc, library_root, kind) if asset_doc is not None else []
-        warns = provenance_warnings(asset_doc, library_root, kind) if asset_doc is not None else []
-        unknown_reasons = []
-        if verdict == "UNKNOWN":
-            if asset_doc is None:
-                unknown_reasons.append("asset_dir_unregistered")
-            if not srec:
-                unknown_reasons.append("status_dir_missing")
-            elif status_ev is None:
-                unknown_reasons.append("status_evidence_missing")
-            if asset_doc is not None and asset_ev is None:
-                unknown_reasons.append("asset_evidence_missing")
-        rows.append({"asset_id": aid, "asset_dir": adir, "verdict": verdict,
-                     "states": r["states"], "problems": problems,
-                     "unknown_reasons": unknown_reasons,
-                     "registered_source_ok": (not reg_issue) if asset_doc is not None and asset_doc.get("files") else None,
-                     "registered_dir": asset_doc is not None,
-                     "status_registered": bool(srec),
-                     "registered_source_files": prov,
-                     "provenance_warnings": warns})
+        rows.append(_three_way_row(aid, viewer_ev, asset_docs[adir],
+                                   status_map.get(adir) or {}, library_root))
     counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in ("CONSISTENT", "UNKNOWN", "MISMATCH")}
     return {"rows": rows, "summary": counts,
             "provenance_warning_rows": sum(1 for r in rows if r.get("provenance_warnings"))}
-
 
 def _load_evidence_dir(path, assets):
     out = {}
