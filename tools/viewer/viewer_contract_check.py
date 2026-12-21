@@ -220,13 +220,16 @@ def main():
                                     await_promise=False, on_error="dict")
                 check("页面有可见文本（不是空白壳）", (body or 0) > 0, f"innerText={body}")
                 if ready:
-                    # 独立于资产库的布局压力夹具：最长常见判词、长资产名、两级选择器都在。
-                    await cdp.ev(TOPBAR_FIXTURE, on_error="raise")
+                    # 布局压力夹具必须在同一次求值里与测量一起注入：启动 1.2s 后的 status 轮询
+                    # 会合法重渲染 stepper/选款/判决，若先注入再等 resize，夹具会被后台刷新覆盖，
+                    # 导致 1181px 溢出和 390px 展开失败随机器快慢随机出现（同一份页面时绿时红）。
+                    fixture_layout = f"(() => {{ {TOPBAR_FIXTURE}; return {TOPBAR_LAYOUT}; }})()"
+                    fixture_disclosure = f"(() => {{ {TOPBAR_FIXTURE}; return {TOPBAR_DISCLOSURE}; }})()"
                     for width in (320, 390, 920, 1180, 1181, 1280, 1440, 1451):
                         await cdp.cmd("Emulation.setDeviceMetricsOverride", width=width, height=844,
                                       deviceScaleFactor=1, mobile=False)
                         await wait_topbar_layout(cdp, width)
-                        layout = await cdp.ev(TOPBAR_LAYOUT, on_error="raise")
+                        layout = await cdp.ev(fixture_layout, on_error="raise")
                         check(f"{width}px 顶栏无溢出且保留资产、判决、搜索和操作",
                               not layout["overflow"] and not layout["shellOverflow"]
                               and layout["required"] and layout["workspaceY"] == 60
@@ -235,7 +238,7 @@ def main():
                     await cdp.cmd("Emulation.setDeviceMetricsOverride", width=390, height=844,
                                   deviceScaleFactor=1, mobile=False)
                     await wait_topbar_layout(cdp, 390)
-                    behavior = await cdp.ev(TOPBAR_DISCLOSURE, on_error="raise")
+                    behavior = await cdp.ev(fixture_disclosure, on_error="raise")
                     check("窄屏操作展开后原控件可达，Escape 关闭并交还焦点",
                           all(behavior.values()), behavior)
                     await cdp.ev(VARIANT_STAGE_FIXTURE, on_error="raise")
