@@ -139,7 +139,7 @@
         "tests/test_pose_evidence_export.py",
         "tests/test_pose_evidence_viewer.py"
       ],
-      "evidence": "13122237",
+      "evidence": "6102cb74",
       "tests": [
         "python3",
         "-m",
