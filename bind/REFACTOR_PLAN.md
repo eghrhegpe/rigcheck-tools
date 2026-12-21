@@ -209,3 +209,31 @@ env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
   tests.test_bind_views_blender tests.test_anim_gait_blender tests.test_bind_gate_blender \
   tests.test_bind_probe_deform tests.test_ci_regression -v
 ```
+
+## 2026-12-21 多骨架 A→B→A 连续审计隔离（真实 Blender 回归）
+
+- `bind/bind_audit.py` 新增显式 `--arm <ArmatureName>`：
+  - 多骨架文件（如 ArmA+ArmB 连续审计、Metarig+RIG）里按对象名精确选骨架，不再依赖“绑定顶点最多”的自动选择；
+  - 指定 `--arm` 时仅以该骨架绑定的网格为本次审计作用域，其他骨架网格记入报告 `other_armatures` 供追溯但不触发 `OTHER_ARMATURE` 阻断；默认不传 `--arm` 仍保持原有自动选主骨架 + `OTHER_ARMATURE` 严格口径；
+  - 审计报告新增 `selected_arm` 字段，便于核对每次实际审的是哪套骨架。
+- `core/pose_state.py` 快照身份绑定：`capture_pose_transform` 返回的快照附带 Armature 对象引用，`restore_pose_transform` 若发现快照所属 Armature 与目标对象不一致，只记录 `WARN pose_state armature mismatch`、不按同名骨覆盖目标骨架（仍照常 flush）；旧的无 `arm` 键手工快照保持兼容。
+- 新增多骨架真实 Blender 夹具与回归：
+  - `fixtures/make_multi_arm_audit_fixture.py` 复用单骨架 PassRig 生成器，复制出 ArmA/ArmB 两套**同名 18 骨**、各自 7 个独立网格的骨架（骨名故意相同，跨骨架快照污染会立刻显形）；
+  - `tests/multi_arm_audit_probe.py` 预置两套不同非默认姿态：ArmA 的 `DEF-upper_arm.L=QUATERNION` / `DEF-spine.003=XYZ`、约束 `A_ACTIVE` 启用 / `A_MUTED` 静音、`IK_FK` 0.25/0.75；ArmB 旋转模式互换、约束 `B_ON` 静音 / `B_OFF` 启用、`IK_FK` 0.6/0.1；
+  - `tests/test_multi_arm_audit_blender.py` 连续执行三轮 A→B→A（共 9 次 `bind_audit --arm`），每步核验两套骨架的 `rotation_mode`、`matrix_basis`、约束 `mute`、`IK_FK`、逐骨求值世界矩阵分别等于各自基线，且活动对象/场景上下文不变；另验证只改 B 姿势并强制刷新依赖图时 A 的世界矩阵稳定、B 还原；对 B 的 `audit_hair` 注入中途异常后，A 与 B 均恢复各自基线，异常后继续 A/B 审计仍正常；
+  - `tests/test_pose_state.py` 新增同名骨跨骨架快照拒绝纯单测（共 11 项）。
+- 已登记 `core/ci_regression.py::NATIVE_BLENDER_TESTS`（现 16 项）；未修改任何 G1–G10 阈值/判词，未扩展非 Rigify 欧拉 Action、场景级清理或状态哈希。
+
+复现命令：
+```bash
+cd /home/user/dev/_wt_archgov
+python3 tests/test_bind_audit.py
+python3 -m unittest tests.test_pose_state tests.test_bind_scope tests.test_ci_regression -v
+python3 tests/test_comment_budget.py
+python3 tests/test_verdicts.py
+python3 tests/test_anim_gait_contract.py
+python3 tests/test_dep_direction.py
+python3 toollint.py --tier fast
+env -u PYTHONPATH RIGCHECK_REQUIRE_BLENDER=1 python3 -m unittest \
+  tests.test_multi_arm_audit_blender tests.test_pose_transaction_blender -v
+```

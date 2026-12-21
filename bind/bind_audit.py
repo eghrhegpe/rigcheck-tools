@@ -2,9 +2,12 @@
 """bind_audit.py — 一条命令跑完绑定体检，给判词而不是给一堆数（docs/1003 §十二）
 
     blender -b x.blend -P _rigcheck/bind_audit.py -- --out audit.json [--shots <dir>] [--strict]
+                                                    [--arm ArmatureName]
                                                     [--leak-dist 0.12] [--leak-min 20]
 
 `--strict`：把 `NEAR_CLASS` 这类提醒也算不通过（默认只 WARN，退出码仍 0）。
+`--arm`：多骨架文件（如 ArmA+ArmB、Metarig+RIG）里显式按对象名选择要审计的骨架；
+其他骨架网格只记入 `other_armatures` 供追溯，不再阻断本次判词（不传时保持原有自动选主骨架 + OTHER_ARMATURE 严格口径）。
 
 为什么有（2026-12-06）：
   体检口径散在 `measure.py / legonly.py / haircheck.py / near_thresh.py`（都在 /tmp 或 scratch，
@@ -536,11 +539,25 @@ def _main_impl(argv=None) -> int:
          "sum": float(o.get("sum", rp.ACCEPT_SUM_UNDER)),
          "slip": float(o.get("slip", rp.ACCEPT_SLIP_MM))}
     _objects = list(bpy.context.view_layer.objects)
-    # 主骨架口径与 cov/gate/views 统一：被绑定顶点最多的骨架；无绑定网格才回退旧选法
     _all_meshes = [m for m in _objects if m.type == "MESH"]
-    arm = bs.pick_primary_armature(_all_meshes) or riglib.pick_armature() or wr._pick_arm()
+    _want_arm = str(o.get("arm", "") or "")
+    if _want_arm:
+        # 多骨架文件（如 ArmA+ArmB 连续审计 / Metarig+RIG）：显式按名字选中骨架，
+        # 不再让“绑定顶点最多”默默替调用方做决定。
+        _arms = [x for x in bpy.data.objects if x.type == "ARMATURE"]
+        arm = next((x for x in _arms if x.name == _want_arm), None)
+        if arm is None:
+            print("AUDIT arm 找不到骨架 %s（有：%s）"
+                  % (_want_arm, ", ".join(x.name for x in _arms)))
+            return 2
+    else:
+        # 主骨架口径与 cov/gate/views 统一：被绑定顶点最多的骨架；无绑定网格才回退旧选法
+        arm = bs.pick_primary_armature(_all_meshes) or riglib.pick_armature() or wr._pick_arm()
     _scope = bs.scope_summary(_all_meshes, arm=arm)
     meshes, unbound, other = _scope["meshes"], _scope["unbound"], _scope["other"]
+    # 显式 --arm 时，其他骨架属于调用方明确排除的另一个资产，不再用
+    # OTHER_ARMATURE 阻断本次判词；默认自动选主骨架的严格口径保持不变。
+    _other_verdict = None if _want_arm else other
     if arm is None or not meshes:
         print("NO_ARMATURE_WITH_MESH")
         return 2
@@ -550,7 +567,12 @@ def _main_impl(argv=None) -> int:
     try:
         if unbound:
             print("AUDIT 未绑定网格（无 Armature modifier）：" + ", ".join(unbound))
-        if other:
+        if _want_arm:
+            print("AUDIT 指定骨架 %s" % arm.name)
+            if other:
+                print("AUDIT 其他骨架网格不在本次范围：" + "; ".join(
+                    "%s(%s)" % (k, ",".join(v)) for k, v in other.items()))
+        elif other:
             print("AUDIT 其他骨架网格未体检：" + "; ".join(
                 "%s(%s)" % (k, ",".join(v)) for k, v in other.items()))
         try:
@@ -634,7 +656,7 @@ def _main_impl(argv=None) -> int:
                 return 2
 
         bad, warn = verdict(st, hits, worst, hair, cls, a, strict,
-                            unbound=unbound, other=other)
+                            unbound=unbound, other=_other_verdict)
         if noop:
             warn.append("POSE_NOOP(%d/%d)" % (len({n[0] for n in noop}), len(TESTS)))
         if leaks["verts"] >= a["leak_min"]:
@@ -645,6 +667,7 @@ def _main_impl(argv=None) -> int:
             print(f"AUDIT   XTALK {h['bone']}:{h['deg']} -> {h['group']} {h['mm']:.1f}mm")
 
         rep = {"file": bpy.data.filepath, "rev": BIND_AUDIT_REV, "thresholds": a,
+               "selected_arm": arm.name,
                "pose_noop": [{"bone": n[0], "real": n[1], "move_mm": n[2]} for n in noop],
                "weights": st, "xtalk": xtalk, "stretch": stretch, "stretch_worst": worst,
                "hair": hair, "classify": cls, "xtalk_hits": hits, "leaks": leaks,

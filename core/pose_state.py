@@ -102,12 +102,21 @@ def capture_pose_transform(arm):
             "constraints": cons,
             "ik_fk": ik_fk,
         }
-    return {"bones": bones}
+    # 快照绑定 Armature 对象本身，而不是只按骨名索引：多骨架文件里两套骨架
+    # 可以有完全相同的骨名，把 A 的快照误套到 B 上会静默覆盖 B 的姿态。
+    return {"arm": arm, "bones": bones}
 
 
 def restore_pose_transform(arm, snap, flush=None):
     """恢复完整姿态：每根骨/每项属性独立保护，单点失败只 WARN、不跳后续恢复，最终必 flush。"""
     try:
+        snap_arm = (snap or {}).get("arm")
+        if snap_arm is not None and snap_arm is not arm:
+            _warn("armature mismatch",
+                  RuntimeError("snapshot for %r cannot restore onto %r"
+                               % (getattr(snap_arm, "name", "?"),
+                                  getattr(arm, "name", "?"))))
+            return
         bones = (snap or {}).get("bones") or {}
         for name, pb in _iter_named_pose_bones(arm):
             st = bones.get(name)

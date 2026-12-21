@@ -233,6 +233,21 @@ class PoseTransformAndSceneTest(unittest.TestCase):
         self.assertIs(ob.hide_render, False)
         self.assertEqual(tuple(ob.color), (1.0, 0.0, 0.0, 1.0))
 
+    def test_cross_arm_snapshot_is_rejected_not_applied_by_bone_name(self):
+        """快照必须绑定 Armature 对象：同骨名 A 的快照不能按骨名套到 B 上。"""
+        a, b = self._arm(), self._arm()
+        a.pose.bones[0].matrix_basis = _Mat(11.0)
+        snap = pose_state.capture_pose_transform(a)
+        b.pose.bones[0].matrix_basis = _Mat(22.0)
+        b.pose.bones[1].matrix_basis = _Mat(33.0)
+        seen, err = [], io.StringIO()
+        with contextlib.redirect_stderr(err):
+            pose_state.restore_pose_transform(b, snap, flush=lambda: seen.append("flush"))
+        self.assertEqual(b.pose.bones[0].matrix_basis.x, 22.0)
+        self.assertEqual(b.pose.bones[1].matrix_basis.x, 33.0)
+        self.assertEqual(seen, ["flush"])
+        self.assertIn("armature mismatch", err.getvalue())
+
     def test_scene_state_restores_pose_when_body_event_raises(self):
         sc = _Scene()
         arm = self._arm()
