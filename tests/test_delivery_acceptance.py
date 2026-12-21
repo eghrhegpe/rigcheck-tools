@@ -174,6 +174,36 @@ class TestDeliveryAcceptance(unittest.TestCase):
         self.assertEqual(doc["gate"]["status"], "FAIL")
         self.assertTrue(any(x.startswith("status_schema_errors:") for x in doc["gate"]["blocking"]))
 
+
+    def test_identity_ledger_is_sanitized_and_deterministic(self):
+        doc = self._run()
+        l1 = da.build_identity_ledger(doc)
+        l2 = da.build_identity_ledger(self._run())
+        self.assertEqual(l1["schema"], "evidence_identity_ledger_v1")
+        self.assertEqual(l1["ledger_digest"], l2["ledger_digest"])
+        self.assertEqual(len(l1["ledger_digest"]), 64)
+        self.assertEqual(l1["gate"], "PASS")
+        text = json.dumps(l1, ensure_ascii=False, sort_keys=True)
+        self.assertNotIn(self.tmp.name, text)
+        self.assertNotIn("source_path", l1["assets"][0])
+        self.assertEqual(l1["assets"][0]["source"]["sha256"], self.sha)
+        self.assertEqual(l1["assets"][0]["report"]["defect_rev"], 2)
+
+    def test_cli_check_ledger_match_and_tamper(self):
+        manifest_path = os.path.join(self.tmp.name, "manifest.json")
+        _write(manifest_path, self.manifest)
+        base = ["--manifest", manifest_path, "--evidence-dir", self.evdir,
+                "--reports-root", self.reports, "--library-root", self.lib,
+                "--status", self.status_path]
+        ledger = os.path.join(self.tmp.name, "identity_ledger.json")
+        self.assertEqual(da.main(base + ["--ledger-out", ledger]), 0)
+        self.assertEqual(da.main(base + ["--check-ledger", ledger]), 0)
+        with open(ledger, encoding="utf-8") as fh:
+            data = json.load(fh)
+        data["ledger_digest"] = "0" * 64
+        _write(ledger, data)
+        self.assertEqual(da.main(base + ["--check-ledger", ledger]), 1)
+
     def test_unknown_archive_only_is_known_limit_not_failure(self):
         aid, adir = "archive_only", "（未登记）归档"
         other_blob = b"archive-only-blend"

@@ -19,6 +19,8 @@
   - PASS：所有资产均已登记且全部核验通过。
 """
 import argparse
+import hashlib
+import json
 import os
 import sys
 
@@ -139,6 +141,7 @@ def evaluate(manifest, evidence_dir, reports_root, library_root, status_path):
                 verdict_ok_n += 1
         else:
             blocking.extend("%s:%s" % (aid, p) for p in problems)
+        ig = row.get("identity_graph") or {}
         assets.append({
             "asset_id": aid,
             "asset_dir": row.get("asset_dir") or "",
@@ -146,8 +149,15 @@ def evaluate(manifest, evidence_dir, reports_root, library_root, status_path):
             "registration": "registered" if registered else "archive_only_unregistered",
             "same_report_ready": bool(row.get("same_report_ready")),
             "source_path": row.get("source_path") or "",
+            "source_file": os.path.basename(row.get("source_path") or ""),
             "source_sha256_actual": row.get("source_sha256_actual") or "",
             "source_tracked_in_library_git": tracked,
+            "geometry": ig.get("geometry") or {},
+            "report": {
+                "src_sha256": row.get("defect_src_sha256") or "",
+                "defect_rev": row.get("defect_rev"),
+                "space": (ig.get("report") or {}).get("space") or "",
+            },
             "three_way_verdict": three_row.get("verdict") or "",
             "three_way_unknown_reasons": three_row.get("unknown_reasons") or [],
             "target_rows": row.get("target_rows"),
@@ -186,6 +196,57 @@ def evaluate(manifest, evidence_dir, reports_root, library_root, status_path):
     }
 
 
+def canonical_digest(obj):
+    raw = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def build_identity_ledger(doc):
+    """把门禁结果收敛为不含本机绝对路径、可入库比对的证据身份账本。"""
+    assets = []
+    for a in doc.get("assets") or []:
+        vb = a.get("verdict_binding") or {}
+        assets.append({
+            "asset_id": a.get("asset_id") or "",
+            "asset_dir": a.get("asset_dir") or "",
+            "label": a.get("label") or "",
+            "registration": a.get("registration") or "",
+            "source": {
+                "file": a.get("source_file") or "",
+                "sha256": a.get("source_sha256_actual") or "",
+                "tracked_in_library_git": a.get("source_tracked_in_library_git"),
+            },
+            "geometry": a.get("geometry") or {},
+            "evidence": {
+                "formal_verdict": vb.get("formal_verdict") or "",
+                "shadow_verdict": vb.get("shadow_verdict") or "",
+                "formal_is_authority": vb.get("formal_is_authority"),
+                "shadow_observation_only": vb.get("shadow_observation_only"),
+                "shadow_never_changes_formal": vb.get("shadow_never_changes_formal"),
+                "bound_to_source": vb.get("bound_to_source"),
+                "bound_source_sha256": vb.get("bound_source_sha256") or "",
+                "bound_geo_hash": vb.get("bound_geo_hash") or "",
+                "bound_defect_rev": vb.get("bound_defect_rev"),
+            },
+            "report": a.get("report") or {},
+            "localization": {
+                "target_rows": a.get("target_rows"),
+                "target_bound_rows": a.get("target_bound_rows"),
+            },
+            "verdict_binding": vb,
+            "three_way_verdict": a.get("three_way_verdict") or "",
+            "same_report_ready": bool(a.get("same_report_ready")),
+            "problems": list(a.get("problems") or []),
+        })
+    core = {
+        "schema": "evidence_identity_ledger_v1",
+        "gate": (doc.get("gate") or {}).get("status") or "",
+        "summary": doc.get("summary") or {},
+        "assets": assets,
+    }
+    return dict(core, ledger_digest=canonical_digest(core))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
@@ -194,6 +255,8 @@ def main(argv=None):
     ap.add_argument("--library-root", required=True)
     ap.add_argument("--status", required=True)
     ap.add_argument("--out", default="")
+    ap.add_argument("--ledger-out", default="")
+    ap.add_argument("--check-ledger", default="")
     a = ap.parse_args(argv)
     manifest = read_json_dict(a.manifest)
     doc = evaluate(manifest, a.evidence_dir, a.reports_root, a.library_root, a.status)
@@ -206,11 +269,20 @@ def main(argv=None):
     }
     if a.out:
         write_json(a.out, doc)
+    if a.ledger_out:
+        write_json(a.ledger_out, build_identity_ledger(doc))
     s = doc["summary"]
     print("DELIVERY-ACCEPTANCE gate=%s assets=%d closure=%d verdict_bound=%d registered=%d tracked=%d unknown=%d"
           % (doc["gate"]["status"], s["assets"], s["sha_closure_ready"],
              s["verdict_binding_ok"], s["registered_assets"],
              s["registered_sources_tracked"], s["unknown_unregistered_assets"]))
+    if a.check_ledger:
+        existing = read_json_dict(a.check_ledger)
+        current = build_identity_ledger(doc)
+        ok = existing.get("ledger_digest") == current["ledger_digest"]
+        print("LEDGER-CHECK %s digest=%s" % ("MATCH" if ok else "MISMATCH", current["ledger_digest"][:16]))
+        if not ok:
+            return 1
     return doc["gate"]["exit_code"]
 
 
