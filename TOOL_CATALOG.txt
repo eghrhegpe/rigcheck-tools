@@ -269,6 +269,7 @@ ik/ik_ref_mmd.py
 ik/ik_shot.py
 ik/ik_worst_edges.py
 ik/ik_zprofile.py
+infrastructure/ci/ci_history.py
 infrastructure/ci/cleanroom_audit.py
 infrastructure/ci/devcheck.py
 infrastructure/ci/dir_hygiene.py

@@ -1,0 +1,60 @@
+# 真实 CI 历史汇总（不改变正式 regression 调度/覆盖）。
+# 由 runner 用内置 GITHUB_TOKEN 下载最近已完成运行的 regression-* artifact，
+# 生成 ci-test-history/v1；只有完整 3 分片 + native 且与本仓清单守恒时才生成 verified 基准。
+name: ci-history
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "只下载指定 workflow run id（留空则下载最近已完成运行）"
+        type: string
+      limit:
+        description: "最近完成的运行数量"
+        type: string
+        default: "5"
+  schedule:
+    - cron: '30 18 * * *'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 下载真实 artifacts 并汇总测试历史
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID_INPUT: ${{ inputs.run_id }}
+          LIMIT_INPUT: ${{ inputs.limit || '5' }}
+        run: |
+          mkdir -p .ci-history
+          args=(infrastructure/ci/ci_history.py
+            --fetch-repo "${{ github.repository }}"
+            --fetch-dir .ci-history/artifacts
+            --fetch-limit "$LIMIT_INPUT"
+            --history-out .ci-history/ci_test_history.json)
+          if [ -n "$RUN_ID_INPUT" ]; then
+            args+=(--fetch-run-id "$RUN_ID_INPUT")
+          fi
+          python3 "${args[@]}"
+      - name: 尝试生成 verified 完整基准（不完整不落盘）
+        continue-on-error: true
+        run: |
+          python3 infrastructure/ci/ci_history.py \
+            --artifacts .ci-history/artifacts \
+            --expected-from-repo --root . \
+            --baseline-out .ci-history/ci_test_baseline.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-test-history
+          path: .ci-history/
+          retention-days: 14
+          if-no-files-found: ignore
