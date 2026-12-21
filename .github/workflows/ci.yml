@@ -162,7 +162,7 @@ jobs:
           fi
           echo "three@$THREE_VERSION"
           mkdir -p /tmp/three main/_rigcheck/defect_viewer/vendor
-          cd /tmp/three && npm pack "three@$THREE_VERSION" --silent
+          cd /tmp/three && npm pack "three@$THREE_VERSION" --silent --fetch-retries=3 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=20000
           # 运行时从 npm 拉取不可省，但内容必须与入库锁文件逐字节一致（防同版本重发/镜像劫持）
           printf '%s  %s\n' "$LOCK_SHA512" "three-$THREE_VERSION.tgz" | sha512sum -c --strict -
           tar -xzf "three-$THREE_VERSION.tgz"
@@ -715,7 +715,7 @@ jobs:
           python -m pip install -q -r requirements-ci.txt -e .
           # Workbench 出图套件（bind_views/pose_state/pose_shot）需要可用的 GL 显示；
           # GitHub runner 默认无 X server，用 Xvfb 提供软件 GL 上下文。
-          command -v xvfb-run >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb)
+          command -v xvfb-run >/dev/null || (sudo apt-get -o Acquire::Retries=3 update -qq && sudo apt-get -o Acquire::Retries=3 install -y -qq xvfb)
           xvfb-run -a -s "-screen 0 1280x1024x24" python -W ignore infrastructure/ci/testrun.py --native-blender --json ../../regression.json
       - name: Publish native regression and checkout receipts
         if: always()
@@ -803,8 +803,8 @@ jobs:
       # bpy 的 wheel 428MB，靠 setup-python 的 pip cache 落地；首次冷启动约 1-2 分钟。
       - name: Install headless Mesa for bpy rendering
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers
       - name: 装 Blender 侧运行时
         run: python -m pip install -q -r main/_rigcheck/requirements-ci.txt -r main/_rigcheck/requirements-bpy.txt
       - name: 绑前闸门自测（合成骨架、零资产：T 姿 5° → OK / A 姿 80° → FAIL）

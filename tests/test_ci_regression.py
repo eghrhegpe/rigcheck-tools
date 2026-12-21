@@ -201,5 +201,26 @@ class TestSelectShardDirs(unittest.TestCase):
         self.assertEqual(ci.select_shard_dirs(Path("/nonexistent/ci-reports-xyz")), {})
 
 
+class TimeoutHeadroom(unittest.TestCase):
+    """实测耗时接近默认单测超时的用例必须有足够余量（防机器抖动误判 TIMEOUT）。"""
+
+    def test_measured_tests_keep_3x_timeout_margin(self):
+        weights = json.loads((ROOT / "baselines" / "ci_regression_weights.json").read_text(encoding="utf-8"))
+        default_timeout = 60   # testrun.py 里共享工作区并行的默认单测超时
+        weak = []
+        for rel, secs in (weights.get("seconds") or {}).items():
+            if not isinstance(secs, (int, float)):
+                continue
+            name = Path(rel).name
+            to = testrun.SLOW_TIMEOUT.get(name, default_timeout)
+            if secs * 3 > to:
+                weak.append(f"{name}: 实测 {secs}s / 超时 {to}s（余量不足 3x，请补 SLOW_TIMEOUT）")
+        self.assertEqual(weak, [], "；".join(weak))
+
+    def test_named_slow_timeouts_are_generous(self):
+        for name, to in testrun.SLOW_TIMEOUT.items():
+            self.assertGreaterEqual(to, 90, f"{name} 的超时 {to}s 低于 90s 底线")
+
+
 if __name__ == "__main__":
     unittest.main()
