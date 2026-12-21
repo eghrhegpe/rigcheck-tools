@@ -121,6 +121,7 @@ diagnostics/experiment/hy31_bind_lab.py
 diagnostics/experiment/param_sweep.py
 diagnostics/experiment/plot_sweep.py
 diagnostics/experiment/selection_atlas.py
+diagnostics/experiment/whitebox_challenge.py
 diagnostics/probes/action_probe.py
 diagnostics/probes/ao_face_sample.py
 diagnostics/probes/bake_probe.py
