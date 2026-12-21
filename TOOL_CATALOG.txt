@@ -1070,6 +1070,7 @@ tools/viewer/dojo_render.py
 tools/viewer/edge_diff.py
 tools/viewer/edge_metrics.py
 tools/viewer/evidence_chain_audit.py
+tools/viewer/evidence_sha_closure.py
 tools/viewer/framing_rev.py
 tools/viewer/hilite_render.py
 tools/viewer/home_shot.py

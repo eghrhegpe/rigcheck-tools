@@ -99,10 +99,10 @@ export function verifySameReport({evidence, row, defect} = {}) {
   const defSource = String((defect && defect.source) || "");
   const target = (row && row.target) || {};
   if (!/^[0-9a-f]{64}$/.test(evSha)) reasons.push("evidence_source_sha_missing");
-  if (!/^[0-9a-f]{16,64}$/.test(defSha)) reasons.push("defect_source_sha_missing");
-  if (evSha && defSha && /^[0-9a-f]{16,64}$/.test(defSha) && !evSha.startsWith(defSha)) {
-    reasons.push("report_source_sha_mismatch");
-  }
+  const defShaValid = /^[0-9a-f]{64}$/.test(defSha);
+  if (!defSha) reasons.push("defect_source_sha_missing");
+  else if (!defShaValid) reasons.push("defect_source_sha_not_full");
+  if (evSha && defShaValid && evSha !== defSha) reasons.push("report_source_sha_mismatch");
   if (!evFile) reasons.push("evidence_source_file_missing");
   const defBase = defSource.split(/[\\/]/).pop();
   if (!defBase) reasons.push("defect_source_missing");
@@ -133,7 +133,7 @@ export function verifySameReport({evidence, row, defect} = {}) {
   return {
     verified: reasons.length === 0,
     reasons,
-    binding: "defect_src_sha256_prefix_of_evidence_source_sha256+mesh_scope+mesh_source+face_order+source_file+space",
+    binding: "defect_src_sha256_full_equals_evidence_source_sha256+mesh_scope+mesh_source+face_order+source_file+space",
     evidence_source_sha256: evSha,
     defect_src_sha256: defSha,
   };

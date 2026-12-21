@@ -38,7 +38,7 @@ import bpy
 import numpy as np
 
 # 判据版本（docs/720 freshness 口径）：缺 rev 的旧读数=unpinned，消费端标注不阻塞
-DEFECT_TOOL_REV = 1
+DEFECT_TOOL_REV = 2
 from mathutils import Euler
 
 from riglib import clear_pose, edge_lengths, fetch_tris, import_model, mesh_children, neutralize_double_deform, sample_world  # noqa: E402  （fetch_tris 曾与 anim_defect_export 逐字各一份；sample_world 是顶点采样唯一实现；import_model 导入收口 2026-12-02）
@@ -384,9 +384,9 @@ def main():
         "glb": repo_rel(a.glb or a.obj or a.blend),
         "outfit": _outfit,
         "outfit_inferred": _inferred,
-        # 读数指纹（2026-12-02 普查 top3③）：源件变过（重导）→ 消费端按 sha 失配判旧；
-        # rev 侧按「缺 rev=unpinned」标注不阻塞（存量 19 份不重算——108MB 点云+Blender 真机，料可重跑）。
-        "src_sha256": sha256_of(a.glb or a.obj or a.blend, short=16),
+        # 读数指纹（2026-12-02 普查 top3③；2026-12-21 第十七轮升级为完整 64 位 SHA256）：
+        # 源件变过（重导）→ 消费端按完整 sha 失配判旧；旧 16 位前缀报告不再足以升级同版 EXACT。
+        "src_sha256": sha256_of(a.glb or a.obj or a.blend),
         "defect_rev": DEFECT_TOOL_REV,
         "mode": mode,        "probe_ref": repo_rel(a.probe) if a.probe else "",
         "probe_poses": probe_stats, "poses_selected": len(sel), "skips": n_skip,
