@@ -177,6 +177,23 @@ class TestOutfitMatch(_Base):
         self.assertEqual(row["verdict"], "ok")
         self.assertGreater(row["own_ref_iou"], 0.9)
 
+    def test_nonsquare_character_art_no_crash(self):
+        # 权威源立绘是竖图（782×1450）与 1024² 四视图形状不同：不得抛 shape mismatch，归一网格后照常出读数
+        from PIL import Image
+        import numpy as np
+        art = self.asset / self.outfit / "参考图" / "权威源立绘" / "测试-常服.png"
+        im = Image.new("RGB", (782, 1450), "white")
+        arr = np.array(im)
+        arr[500:1000, 291:491] = (200, 50, 50)
+        Image.fromarray(arr).save(art)
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-qm", "nonsquare")
+        self.assertEqual(self._run("--outfit", "常服", "--zip", str(self.fix / "multiview_0_test.jpeg")), 0)
+        row = next(r for r in self._readout()["slot_rows"] if r["slot"] == "front")
+        self.assertEqual(row["verdict"], "ok")
+        self.assertIsInstance(row["own_ref_iou"], float)
+        self.assertGreater(row["own_ref_iou"], 0.3)
+
 
 class TestLanding(_Base):
     def test_asset_not_in_repo_rejected(self):

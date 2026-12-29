@@ -159,6 +159,17 @@ def _mask(im):
 
 
 def _iou(a, b) -> float:
+    if a.shape != b.shape:
+        # 两图比例不同（四视图 1024² vs 权威源立绘竖图 782×1450）没法逐像素按位与：
+        # 先各自归一到 256×256 网格再比，否则 shape mismatch 直接抛 ValueError。
+        import numpy as np
+        from PIL import Image
+
+        def _norm(m):
+            im = Image.fromarray((m.astype("uint8") * 255)).resize((256, 256), Image.NEAREST)
+            return np.asarray(im) > 127
+
+        a, b = _norm(a), _norm(b)
     inter = int((a & b).sum())
     uni = int((a | b).sum())
     return inter / uni if uni else 0.0
