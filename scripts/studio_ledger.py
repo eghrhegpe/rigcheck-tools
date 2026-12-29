@@ -8,6 +8,7 @@
 输出 bind-studio/SOURCES.json
 """
 import os, glob, json, re, sys
+from datetime import date
 
 # 主仓根 = _rigcheck 的上一级；资产区按“嵌套/平级”两种布局探测，不写死本机绝对路径。
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,7 +89,7 @@ for p in sorted(glob.glob(ASSETS + "/**/*.obj", recursive=True)):
     fam, risk = family(p)
     rel = os.path.relpath(p, ROOT)
     # 姿态以形态判据为准（§二十.152）；xy 只作旁证，不再单独定判
-    from pose.pose_shape import measure as shape_measure
+    from pose_shape import measure as shape_measure
     sh = shape_measure(p) or {}
     rows.append(dict(path=rel, kind="obj", family=fam, sleeve_risk=risk,
                      pose_old_xy=pose_class(g["xy"]),
@@ -115,7 +116,7 @@ summary = dict(
     fbx_anim_polluted=sum(1 for f in fbx if f["curves"] > 0),
 )
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-write_json(OUT, dict(generated_at="2026-12-11", contract="只有 obj 可入场；fbx 带多段动作不得用于 rest 统计",
+write_json(OUT, dict(generated_at=date.today().isoformat(), contract="只有 obj 可入场；fbx 带多段动作不得用于 rest 统计",
                summary=summary, objs=rows, fbx=fbx), indent=1)
 
 print("LED summary", json.dumps(summary, ensure_ascii=False))
