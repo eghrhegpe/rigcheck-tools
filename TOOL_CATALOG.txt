@@ -831,6 +831,7 @@ tools/part/bpy_piece.py
 tools/part/cache_drift.py
 tools/part/component_audit.py
 tools/part/crop_turnaround.py
+tools/part/fbx_sunset.py
 tools/part/fbx_to_obj.py
 tools/part/gap_offset.py
 tools/part/obj_three.py

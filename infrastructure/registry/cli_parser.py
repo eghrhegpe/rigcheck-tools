@@ -1402,6 +1402,20 @@ def _parse_misc(sub, common, commands):
                         "生成源放错仓会被落点自检拦下，显式传则覆盖，docs/740）")
     gi.set_defaults(func=commands["cmd_genintake"])
 
+    fs = sub.add_parser("fbxsunset",
+                        help="FBX→OBJ 覆盖只读扫描（714）：逐件比对 FBX 与同 stem OBJ，提示可移除 FBX / 保留带骨件 / 待转换件；不删不改",
+                        parents=[common])
+    fs.add_argument("--root", default=str(default_asset_root()),
+                    help="资产根（默认 rigcheck-assets）")
+    fs.add_argument("--refresh-meta", action="store_true",
+                    help="忽略 size+mtime 缓存，用 Blender 重探全部 FBX")
+    fs.add_argument("--json", dest="json_out", default=None,
+                    help="机读报告落盘路径（可选；不传则不写文件）")
+    fs.add_argument("--quiet", action="store_true", help="不打印 Blender 探测进度")
+    fs.add_argument("--list-limit", type=int, default=20,
+                    help="终端每类最多列几条（默认 20；0=全部）")
+    fs.set_defaults(func=commands["cmd_fbxsunset"])
+
     it = sub.add_parser("intake",
                         help="下载目录进门分析（122）：散件/zip 待认领时快速层；已知资产+批变体走 genintake",
                         parents=[common])

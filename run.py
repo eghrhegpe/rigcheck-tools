@@ -2261,6 +2261,20 @@ def cmd_genintake(a) -> int:
     return genintake.run(a)
 
 
+def cmd_fbxsunset(a) -> int:
+    """FBX→OBJ 覆盖只读扫描（docs/714）：只提示可移除 FBX，不删不转。"""
+    from tools.part import fbx_sunset
+    argv = ["--root", str(a.root)]
+    if getattr(a, "refresh_meta", False) or getattr(a, "no_cache", False):
+        argv.append("--refresh-meta")
+    if getattr(a, "json_out", None):
+        argv += ["--json", str(a.json_out)]
+    if getattr(a, "quiet", False):
+        argv.append("--quiet")
+    argv += ["--list-limit", str(getattr(a, "list_limit", 20))]
+    return fbx_sunset.main(argv)
+
+
 def cmd_refintake(a) -> int:
     """参考图入库收口（2026-12-18）：槽位冲突 + 服装归属双硬闸 → 落盘/拼图/读数。判据零新增。"""
     from tools.asset import refintake
