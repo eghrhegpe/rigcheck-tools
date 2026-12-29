@@ -253,6 +253,63 @@ def _find_blender():
     return try_find()
 
 
+_OPP = {"+X": "-X", "-X": "+X", "+Y": "-Y", "-Y": "+Y"}
+
+
+def _h_axis(lbl):
+    lbl = str(lbl or "").upper()
+    return f"{lbl[1:]}{lbl[0]}" if lbl[:1] in ("+", "-") and len(lbl) == 2 else lbl
+
+
+def plain_rig_lines(r):
+    """把骨架朝向读数翻成人话：脚尖=正面、相机站哪看哪、交付基准与左右标定。"""
+    f = str(r.get("facing"))
+    b = _OPP.get(f, f)
+    fh, bh = _h_axis(f), _h_axis(b)
+    vec = r.get("toe_minus_base") or []
+    xy = f"[{vec[0]}, {vec[1]}]" if len(vec) >= 2 else "—"
+    out = [
+        f"人话 1 · 本骨架脚本认为：角色（脚尖朝向）正面朝 {fh}（{f}，Blender 世界坐标下角色正脸向外的方向）。",
+    ]
+    if r.get("toe_bone") and r.get("toe_bone") == r.get("base_bone"):
+        out.append(f"  怎么判的：骨架里没有单独脚趾骨，这里用脚掌骨自身指向（骨 {r['base_bone']} 从脚跟到脚尖的方向）"
+                   f"代替脚尖方向，水平投影 {xy}，忽略上下分量。")
+    else:
+        out.append(f"  怎么判的：拿脚趾骨（{r.get('toe_bone')}）减去脚/踝骨（{r.get('base_bone')}）的位置差，"
+                   f"水平分量 {xy} 指向哪边，脚就往哪伸、人就面朝哪边。")
+    out.append(f"  相机怎么摆：拍正面（front）时，相机站在角色面朝那一侧，即相机放在 {fh} 侧、镜头朝 {bh} 看；拍背面换到对面。")
+    if r.get("facing_spec_ok"):
+        out.append(f"  交付朝向检查：当前正面朝 {fh}，符合本仓交付基准（+Y）——Blender 的 +Y 前方对应引擎/VRM 的 -Z 前方。")
+    else:
+        out.append(f"  交付朝向检查：当前朝 {fh}，不是默认的 +Y（本仓交付基准 = 角色正面朝 +Y，对应引擎/VRM 的 -Z 前方）。"
+                   f"如果有下游脚本把正面写死成 +Y 且不带自动朝向，先旋转模型摆正，或显式给它传 --axis {f}。")
+    ls = str(r.get("l_side") or "")
+    if "非canonical" in ls:
+        out.append("  左右骨检查：要注意！名字叫 .L 的腿/手骨实际落在解剖右手侧（跟标准相反）——"
+                   "摆左右动作、做镜像权重或按 .L/.R 猜左右前，先修正骨架左右标定。")
+    elif "canonical" in ls:
+        out.append("  左右骨检查：名字叫 .L 的骨确实在角色的解剖左手侧（角色自己的左手边），左右命名与身体一致。")
+    else:
+        out.append("  左右骨检查：未判定（没找到成对大腿左右骨），不建议只凭骨名后缀猜左右。")
+    return out
+
+
+def plain_rig_refusal(r):
+    """骨架朝向判不出时的白话建议（退出码 2 保持原义：没判，不是朝向违规）。"""
+    reason = str(r.get("reason") or "")
+    if "没有骨架" in reason:
+        why = ("原因：这份模型还没绑骨（场景里找不到骨架），所以读不到脚尖。骨架朝向判据对它不适用，"
+               "但网格几何还在——可以用几何版 objface 判朝向。")
+    elif "找不到脚趾" in reason or "找不到脚/小腿骨" in reason:
+        why = ("原因：骨架里没匹配到常见命名的脚趾/脚掌骨（支持 toe / ToeBase / Foot / ball 等命名）。"
+               "若用了自定义骨名，判据认不出来。")
+    elif "同高" in reason or "退化" in reason:
+        why = "原因：脚趾相对脚踝几乎只有上下位移、水平投影太短，脚尖指哪边算不出来（比如脚垂直朝下）。"
+    else:
+        why = "原因：本次骨架朝向没能形成有效判断（退出码 2 表示没判，不代表朝向不合格）。"
+    return why + " 怎么办：改跑几何版 run.py objface \"<模型.obj/glb>\"（可加 --render 出两张正反图看脸认方向），两条口径互相印证。"
+
+
 def main(argv):
     if in_blender():
         # Blender 里 sys.argv 含 blender 自身参数，只取 "--" 之后的部分
@@ -301,11 +358,14 @@ def main(argv):
     else:
         if not r.get("ok"):
             print(f"判不出: {r.get('reason')}")
+            print(plain_rig_refusal(r))
         else:
             print(f"文件      : {os.path.basename(src)}")
             print(f"角色面朝  : {r['facing']}   ({r['toe_bone']} - {r['base_bone']} = {r['toe_minus_base']})")
             print(f"rig 左右  : {r['l_side']}")
             print(f"骨架      : {r['armature']}（场景内 {r.get('armature_count')} 根骨架）")
+            for ln in plain_rig_lines(r):
+                print(ln)
     return 0 if r.get("ok") else 2
 
 

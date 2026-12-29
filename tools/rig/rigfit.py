@@ -21,6 +21,20 @@ if _ROOT not in sys.path:
 RIGFIT_REV = 1
 
 
+def _facing_row_plain(fr, path):
+    """朝向预检行（level/判定逻辑与旧版完全一致，仅把术语详情翻成人话）。"""
+    front = fr["front"]
+    h = front[::-1] if str(front)[:1] in ("+", "-") else str(front)
+    frame_zh = "OBJ 文件本地坐标，Y 轴向上" if fr.get("frame") == "file" else "导入后场景坐标"
+    lv = "OK" if fr["confidence"] == "HIGH" else "WARN"
+    det = (f"面朝 {front}（正脸在 {h} 侧外法线方向，{frame_zh}；左右镜像重合 {float(fr.get('mirror_iou') or 0):.0%}，"
+           f"左右轴把握 {fr['axis_confidence']}、正反把握 {fr['sign_confidence']} → 总 {fr['confidence']}）")
+    act = ("" if fr["confidence"] == "HIGH" else
+           f"正反方向把握非高，别只看标签：run.py objface \"{path}\" --render <目录> 出两张图看哪张是正脸，"
+           "或绑骨后用 facing.py 按脚尖朝向复核")
+    return lv, det, act
+
+
 def _fmt_ratio(r: float) -> str:
     return f"{r:,.0f}"
 
@@ -143,13 +157,8 @@ def fit_obj(path: str, bones: int | None = None, intent: str = "bind", readout: 
         if not fr.get("ok"):
             row("WARN", "朝向", f"判不出：{fr.get('reason')}", "跑 run.py objface --render 出两候选图目检")
         else:
-            ok = fr["verdict"] == "OK"
-            row("OK" if fr["confidence"] == "HIGH" else "WARN", "朝向",
-                f"面朝 {fr['front']}（轴 {fr['axis_confidence']}·符号 {fr['sign_confidence']}，"
-                f"矢状面 θ={fr['lr_axis_theta_deg']}° IoU {fr['mirror_iou']} 对比度 {fr['mirror_iou_contrast']}，"
-                f"up={fr['up_axis']} 身高 {fr['height_m']}m）",
-                "" if fr["confidence"] == "HIGH" else
-                f"候选 {fr['candidates']} → run.py objface \"{path}\" --render 出两图，或绑骨后 facing.py 复核")
+            lv, det, act = _facing_row_plain(fr, path)
+            row(lv, "朝向", det, act)
     except Exception as e:  # 判据挂了不该拖垮整张预检表
         row("WARN", "朝向", f"判据异常 {type(e).__name__}: {e}", "")
 
