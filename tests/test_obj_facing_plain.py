@@ -26,7 +26,9 @@ def _fake_result(front="-X", back="+X", frame="blender-world"):
         "axis_confidence": "HIGH", "sign_confidence": "MEDIUM", "confidence": "MEDIUM",
         "verdict": "OK", "candidates": [front],
         "cues": {"s1_flat_side": {"dir": -1, "strength": 1.0, "conf": "MEDIUM", "vote": "-"},
-                 "s1_bands": [], "c1_head_centroid": [], "c2_torso_peaks": []},
+                 "s1_bands": [],
+                 "c1_head_centroid": {"band": "z>=0.85H", "fb_centroid_mm": -7.0},
+                 "c2_torso_peaks": {"chest_peak_mm": 66.7, "hip_peak_mm": 98.9}},
         "notes": [], "note": "测试口径",
         "renders": ["/tmp/demo_cand_a.png", "/tmp/demo_cand_b.png"],
     }
@@ -62,6 +64,50 @@ class TestObjFacingPlainWording(unittest.TestCase):
         txt = obj_facing.render(_fake_result("-X", "+X"))
         self.assertIn("本朝向脚本认为：角色正面朝 X-", txt)
         self.assertIn("相机放在 X+ 侧", txt)
+
+
+class TestObjFacingPlainExpanded(unittest.TestCase):
+    def test_explains_confidence_symmetry_and_vote_in_plain_chinese(self):
+        lines = obj_facing.plain_explanation_lines(_fake_result("-X", "+X"))
+        text = "\n".join(lines)
+        # IoU 0.956 -> 95.6% 镜像重合，左右对称解释
+        self.assertIn("95.6%", text)
+        self.assertIn("更平的一侧", text)
+        self.assertIn("仅参考", text)
+        # dir=-1 时 fb+ 对应 r['back'] (+X)，fb- 对应 r['front'] (-X)
+        self.assertIn("fb+ 对应", text)
+        # 没有 _raw dict 直接整段 dump 出来
+        self.assertNotIn("{'band':", text)
+
+    def test_band_vote_maps_fb_to_world_axis_consistently(self):
+        r = _fake_result("-X", "+X")
+        r["cues"]["s1_flat_side"]["dir"] = -1  # fb_signed = raw_fb * (-1) 朝 -X，故 fb- 对应 -X、fb+ 对应 +X
+        r["cues"]["s1_bands"] = [
+            {"band": "0.80-0.88H", "plus_mm": 41.5, "minus_mm": 75.0, "front": "fb-"}
+        ]
+        text = "\n".join(obj_facing.plain_explanation_lines(r))
+        self.assertIn("身高 80%", text)
+        self.assertIn("投给 X-", text)
+
+    def test_ambiguous_and_no_render_give_next_action(self):
+        r = _fake_result("-X", "+X")
+        r["verdict"] = "AMBIGUOUS"
+        r["confidence"] = "LOW"
+        r["candidates"] = ["-X", "+X"]
+        r["renders"] = []
+        text = "\n".join(obj_facing.plain_explanation_lines(r))
+        self.assertIn("拿不准", text)
+        self.assertIn("--render", text)
+
+    def test_refusal_render_explains_reason_and_next_step(self):
+        txt = obj_facing.render({"ok": False, "reason": "文件里没有顶点（a.obj，解析出 0 点）——这不是一件模型"})
+        self.assertIn("判不出:", txt)
+        self.assertIn("怎么办", txt)
+
+    def test_render_keeps_legacy_conclusion_line_under_raw_section(self):
+        txt = obj_facing.render(_fake_result("-X", "+X"))
+        self.assertIn("结论      : 面朝 -X", txt)
+        self.assertIn("原始技术读数", txt)
 
 
 if __name__ == "__main__":

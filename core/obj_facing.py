@@ -666,12 +666,126 @@ def _frame_zh(r):
     }.get(r.get("frame"), f"坐标口径 {r.get('frame')}")
 
 
+def _back_label(r):
+    return r.get("back") or (("+" if r["front"][0] == "-" else "-") + r["front"][1])
+
+
+def _conf_zh(v):
+    return {"HIGH": "高", "MEDIUM": "中（有倾向但别全信）",
+            "LOW": "低（拿不准）"}.get(v, str(v))
+
+
 def plain_facing_line(r):
     """一句人话说清脚本判的「角色正面外法线」指向，并标出坐标系，不与相机视线混淆。"""
     fl = _human_axis(r["front"])
-    bl = _human_axis(r.get("back") or ("+" if r["front"][0] == "-" else "-") + r["front"][1])
+    bl = _human_axis(_back_label(r))
+    if r.get("verdict") == "AMBIGUOUS":
+        return (f"本朝向脚本拿不准：首选角色正面朝 {fl}、备选朝 {bl}（{_frame_zh(r)}）；"
+                "正反符号是反的，下面两张图以哪张拍到正脸为准。")
     return (f"本朝向脚本认为：角色正面朝 {fl}（{_frame_zh(r)}下正脸向外的方向），"
             f"背面朝 {bl}；下面说的「相机放在哪侧 / 镜头朝哪看」是相机动作，不等于角色朝向。")
+
+
+def plain_explanation_lines(r):
+    """把矢状面/IoU、S1 投票、C1/C2 参考与置信度逐条翻成不带黑话的解释。"""
+    out = []
+    ext = r.get("extents_m") or []
+    ext_s = f"（三轴跨度 X={ext[0]}m、Y={ext[1]}m、Z={ext[2]}m）" if len(ext) == 3 else ""
+    out.append(
+        f"· 读轴提示：X+ 就是 X 轴正方向、X- 就是 X 轴负方向（坐标口径见上）。模型高度沿 {r.get('up_axis')} 轴，"
+        f"高约 {r.get('height_m')}m{ext_s}。")
+    conf = r.get("axis_confidence", "?")
+    iou = float(r.get("mirror_iou") or 0.0)
+    out.append(
+        f"· 左右轴找得准不准（把握{_conf_zh(conf)}）：沿身体中线把模型左右镜像翻转后，重合度约 {iou * 100:.1f}%"
+        f"（越接近 100% 说明左右越对称、对称面找得越正）；这个方向相对其他斜方向的区分倍数是 "
+        f"{r.get('mirror_iou_contrast')} 倍（越大于 1 越清楚，接近 1 就是分不清前后轴）。")
+
+    cues = r.get("cues") or {}
+    s1 = cues.get("s1_flat_side") or {}
+    d = s1.get("dir", 0)
+    fl_s, bl_s = r["front"], _back_label(r)
+    fl, bl = _human_axis(fl_s), _human_axis(bl_s)
+    out.append(
+        f"· 正脸 vs 后脑勺怎么猜的（把握{_conf_zh(s1.get('conf', r.get('sign_confidence')))}）：判法不是看五官，"
+        f"而是比「哪边轮廓更平、凸出更小」——长发披壳通常把背面撑得更厚，正面露脸露腿相对薄，"
+        f"所以更平的一侧就是脚本猜的正面。")
+    if d:
+        plus_axis, minus_axis = (fl, bl) if d > 0 else (bl, fl)
+        out.append(
+            f"· 投票汇总 {s1.get('vote', '—')}（沿原始 fb 轴计票：其中 fb+ 对应坐标轴 {plus_axis} 侧、"
+            f"fb- 对应 {minus_axis} 侧），一致性强度 {s1.get('strength')}（两边凸出差值的比例，越接近 1 越一边倒，"
+            f"0.2 左右偏弱、容易被个别配饰带跑）。")
+    else:
+        plus_axis, minus_axis = None, None
+        out.append(f"· 投票汇总 {s1.get('vote', '—')}：赞成与反对票打平，平侧投票没能分出正反。")
+
+    for b in (cues.get("s1_bands") or []):
+        try:
+            lo_s, hi_s = str(b["band"]).replace("H", "").split("-")[:2]
+            seg = f"身高 {float(lo_s) * 100:.0f}%–{float(hi_s) * 100:.0f}% 这一段"
+        except Exception:
+            seg = f"区段 {b.get('band')}"
+        pm, bm = b.get("plus_mm"), b.get("minus_mm")
+        if plus_axis and minus_axis:
+            plus_lbl, minus_lbl = f"{plus_axis} 侧（fb+）", f"{minus_axis} 侧（fb-）"
+        else:
+            plus_lbl, minus_lbl = "fb+ 侧", "fb- 侧"
+        target = (plus_lbl.split(" ")[0] if b.get("front") == "fb+" else minus_lbl.split(" ")[0])
+        winner = plus_lbl if (b.get("front") == "fb+") else minus_lbl
+        out.append(f"    - {seg}：{plus_lbl}凸出 {pm}mm，{minus_lbl}凸出 {bm}mm → {winner}更平，这一票投给 {target}。")
+
+    c1 = cues.get("c1_head_centroid")
+    if isinstance(c1, dict) and c1.get("fb_centroid_mm") is not None:
+        m = float(c1["fb_centroid_mm"])
+        mside = plus_axis if (m >= 0) else minus_axis
+        mside_s = f"{mside} 侧" if mside else ("fb+ 侧" if m >= 0 else "fb- 侧")
+        out.append(f"· 头部重心线索（仅参考，不参与判定）：头顶点云中心偏向 {mside_s}约 {abs(m):.1f}mm。"
+                   "刘海或头顶大蝴蝶结会把它拉偏，以前实测指反过，所以只看不投票。")
+    c2 = cues.get("c2_torso_peaks")
+    if isinstance(c2, dict) and c2.get("chest_peak_mm") is not None:
+        cp, hp = c2.get("chest_peak_mm"), c2.get("hip_peak_mm")
+        cmp_s = "胸部更凸" if (cp or 0) >= (hp or 0) else "臀部更凸"
+        out.append(f"· 胸臀凸出线索（仅参考，不参与判定）：胸侧凸出 {cp}mm、臀侧凸出 {hp}mm（{cmp_s}）。"
+                   "腰间大结、厚裙摆或披风类配饰很容易骗过它，所以也只参考。")
+
+    conf_all = r.get("confidence", "?")
+    out.append(f"· 总体把握：{_conf_zh(conf_all)}；其中左右轴方向读数可信度 {r.get('axis_confidence')}，"
+               f"正/反方向可信度 {r.get('sign_confidence')}。")
+    has_render = bool(r.get("renders"))
+    if r.get("verdict") == "AMBIGUOUS" or len(r.get("candidates") or []) > 1:
+        cands = "、".join(_human_axis(x) for x in (r.get("candidates") or [r["front"], _back_label(r)]))
+        if has_render:
+            out.append(f"· 下一步：脚本在 {cands} 之间拿不准。直接打开上面 cand_a / cand_b 两张图看脸 —— "
+                       "哪张拍到正脸，角色正面就在那一侧，以图为准，别管标签。")
+        else:
+            out.append(f"· 下一步：脚本在 {cands} 之间拿不准。建议重跑并加 --render <目录> 出正反两张图，"
+                       "哪张拍到正脸就认哪侧（退出码/JSON 也会把候选列出来）。")
+    elif has_render:
+        out.append(f"· 最稳的核对法：别只看标签，看「图注里的相机站位」再打开图 —— cand_a 是相机放在 {fl} 侧拍的，"
+                   f"cand_b 是相机放在 {bl} 侧拍的。哪张有正脸，角色正面就朝哪边。")
+    else:
+        out.append("· 眼见为实：想确认正反可重跑加上 --render <输出目录>，约一两分钟出两张正反图，看图认脸即可拍板。")
+    return out
+
+
+def plain_refusal_text(r):
+    """ok=False 时的直白解释：为什么没判、退出码代表什么、下一步怎么办。"""
+    reason = str(r.get("reason") or "未知原因")
+    if "没有顶点" in reason or "0 点" in reason:
+        tip = ("怎么办：文件里没读到顶点，常见是导出成了空文件、格式选错或后缀与实际内容不符。"
+               "先确认文件大小正常且是网格模型，再从导出端重新导出 OBJ/FBX。")
+    elif "本体点太少" in reason:
+        tip = ("怎么办：文件能读，但有效点数太少，不像一个完整角色（可能只导了零件或碎屑）。"
+               "先核对是不是整模文件；若怀疑是离群点被剔多了，可加 --mode all 复核。")
+    elif "读取失败" in reason or "解析" in reason:
+        tip = ("怎么办：脚本没把这个文件成功读成网格（这不代表模型「朝向不合格」，所以走拒绝退出码 2，不是违规 1）。"
+               "先检查文件是否损坏；GLB 可试加 --in-blender 改由 Blender 导入读取。")
+    elif "blender" in reason.lower():
+        tip = "怎么办：工具拉起的 Blender 没跑出结果（环境/导入问题）。可去掉 --in-blender 用纯 Python 口径重试，或检查 blender.exe 路径。"
+    else:
+        tip = "怎么办：这次属于「没形成判断」（退出码 2），不是「判了但朝向不合格」。保留原始原因与文件路径交维护者排查。"
+    return f"判不出: {reason}\n{tip}"
 
 
 def render_candidate_notes(r):
@@ -697,7 +811,7 @@ def render_candidate_notes(r):
 
 def render(r):
     if not r.get("ok"):
-        return f"判不出: {r.get('reason')}"
+        return plain_refusal_text(r)
     c = r.get("cloud", {})
     s1 = r["cues"]["s1_flat_side"]
     ln = [
@@ -725,11 +839,18 @@ def render(r):
         ln.append(f"⚠ 待定   : 候选 {r['candidates']} → 加 --render 出两图，或绑骨后 facing.py 复核")
     else:
         ln.append(f"复核      : {r['note']}")
-    ln.insert(5, "人话      : " + plain_facing_line(r))
+    out = [
+        ln[0],
+        "========== 人话说明（日常看这一段就够） ==========",
+        plain_facing_line(r),
+        *plain_explanation_lines(r),
+    ]
     for p, nt in zip(r.get("renders", []), render_candidate_notes(r)):
-        ln.append(f"图        : {p}")
-        ln.append(f"图说明    : {nt}")
-    return "\n".join(ln)
+        out.append(f"图        : {p}")
+        out.append(f"图说明    : {nt}")
+    out.append("========== 原始技术读数（机器解析/排查用，可忽略） ==========")
+    out.extend(ln[1:])
+    return "\n".join(out)
 
 
 def _via_blender(src, extra):

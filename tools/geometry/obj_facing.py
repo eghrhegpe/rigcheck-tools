@@ -14,7 +14,7 @@ from core.obj_facing import (  # noqa: E402,F401
     load_cloud, load_glb_cloud, _comp_ids, stray_mask, up_frame, _thin, _iou_mirror,
     mirror_fit, _snap, sign_cues, decide, _body_mask, _body, analyze, facing_from_arrays,
     facing_from_scene, view_rot_for_facing, render_candidates, _analyze_blender, render,
-    _via_blender, main, plain_facing_line, render_candidate_notes,
+    _via_blender, main, plain_facing_line, render_candidate_notes, plain_explanation_lines,
 )
 
 if __name__ == "__main__":
