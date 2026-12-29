@@ -18,8 +18,9 @@
     3. 硬闸二（服装归属）：每张四视图与该服装 `权威源立绘/` 做轮廓 IoU；同时与**其他服装**
        的已入库四视图/立绘做交叉 IoU——若别的服装匹配度更高且 margin 足够，报「疑似串槽」
        拒绝落盘（--accept-mismatch 才放行，放行记录进读数）。
-    4. 落盘：JPEG→PNG 无缩放（g0-reference「原图原样」），拼图落 `整件三视图/`（同规格
-       4216×1072），空槽 `.gitkeep` 移除；读数落 `.work/variants/ref_intake.json`。
+    4. 落盘：原图原样——JPEG/PNG/WebP 原始字节直接落盘（JPEG 用 `.jpg`，不再解码转
+       PNG；PNG 也不再重编码），拼图落 `整件三视图/`（同规格 4216×1072，JPEG q95），
+       空槽 `.gitkeep` 移除；读数落 `.work/variants/ref_intake.json`。
 
 边界：只写 `参考图/` 两槽 + 读数，不碰 `说明.md`（叙述归代理/人）、不碰 asset.json
 （refs 登记走 `tools/asset/manifest.py --ref-view`，g0-reference §工具与路径）、不提交。
@@ -175,24 +176,29 @@ def _iou(a, b) -> float:
     return inter / uni if uni else 0.0
 
 
+def _slot_existing(dst: Path, slot: str):
+    """槽位已落盘文件（任意受支持图片扩展名）；没有返回 None。"""
+    for ext in IMG_EXT:
+        p = dst / f"{slot}{ext}"
+        if p.is_file():
+            return p
+    return None
+
+
 def outfit_mask(ad: Path, outfit: str, slot: str):
     """取某服装某槽位的已入库掩膜；没有返回 None。优先 三视图输入源/，次选 权威源立绘/。"""
-    import numpy as np
     from PIL import Image
     ref = ad / outfit / slots.REF
-    for sub, fname in ((ref / "三视图输入源", f"{slot}.png"),
-                       (ref / "三视图输入源", f"{slot}.jpg"),
-                       (ref / "权威源立绘", None)):
-        if not sub.is_dir():
-            continue
-        if fname:
-            p = sub / fname
-            if p.is_file():
-                return _mask(Image.open(p)), str(p.relative_to(ad.parent))
-        else:
-            pics = sorted(q for q in sub.iterdir() if q.suffix.lower() in IMG_EXT)
-            if pics:
-                return _mask(Image.open(pics[0])), str(pics[0].relative_to(ad.parent))
+    views = ref / "三视图输入源"
+    if views.is_dir():
+        p = _slot_existing(views, slot)
+        if p is not None:
+            return _mask(Image.open(p)), str(p.relative_to(ad.parent))
+    art = ref / "权威源立绘"
+    if art.is_dir():
+        pics = sorted(q for q in art.iterdir() if q.suffix.lower() in IMG_EXT)
+        if pics:
+            return _mask(Image.open(pics[0])), str(pics[0].relative_to(ad.parent))
     return None
 
 
@@ -215,20 +221,18 @@ def slot_conflicts(repo: Path, ad: Path, outfit: str, mapping: dict, force: bool
             d = ad / outfit / slots.REF / sub
             if not d.is_dir():
                 continue
-            for ext in (".png", ".jpg", ".jpeg"):
-                tgt = d / f"{slot}{ext}"
-                if not tgt.is_file():
-                    continue
-                if _is_tracked(repo, tgt):
-                    # 已提交槽位：内容不同即冲突（同内容视为 no-op 放行）
-                    try:
-                        same = Image.open(src).convert("RGB").tobytes() == Image.open(tgt).convert("RGB").tobytes()
-                    except Exception:
-                        same = False
-                    if not same and not force:
-                        conflicts.append((slot, str(tgt.relative_to(ad.parent), ),
-                                          "已提交槽位，内容不同——覆盖即篡改已入库台账"))
-                break
+            tgt = _slot_existing(d, slot)
+            if tgt is None:
+                continue
+            if _is_tracked(repo, tgt):
+                # 已提交槽位：内容不同即冲突（同内容视为 no-op 放行）
+                try:
+                    same = Image.open(src).convert("RGB").tobytes() == Image.open(tgt).convert("RGB").tobytes()
+                except Exception:
+                    same = False
+                if not same and not force:
+                    conflicts.append((slot, str(tgt.relative_to(ad.parent), ),
+                                      "已提交槽位，内容不同——覆盖即篡改已入库台账"))
     return conflicts
 
 
@@ -276,28 +280,46 @@ def outfit_match(root: Path, ad: Path, outfit: str, mapping: dict, accept_mismat
     return rows, mismatch
 
 
+def _slot_ext(src: Path) -> str:
+    """.jpeg 统一落 .jpg；其余保留原扩展名（原图原样，不解码重编码）。"""
+    ext = src.suffix.lower()
+    if ext in (".jpg", ".jpeg"):
+        return ".jpg"
+    return ext if ext in IMG_EXT else ".png"
+
+
 def stage_images(ad: Path, outfit: str, mapping: dict, force: bool) -> list:
-    """落盘：JPEG→PNG 无缩放，进 三视图输入源/。返回 [{slot, path, changed}]。"""
-    from PIL import Image
+    """落盘：原图字节直接复制（JPEG 存 .jpg，不再转 PNG），进 三视图输入源/。
+
+    返回 [{slot, path, changed}]。若槽位已有同内容文件（即使扩展名不同）则 no-op。
+    """
     dst = ad / outfit / slots.REF / "三视图输入源"
     dst.mkdir(parents=True, exist_ok=True)
     staged = []
     for slot, src in sorted(mapping.items(), key=lambda kv: kv[0]):
-        im = Image.open(src).convert("RGB")
-        tgt = dst / f"{slot}.png"
-        payloadBuf = __import__("io").BytesIO()
-        im.save(payloadBuf, "PNG")
-        payload = payloadBuf.getvalue()
-        changed = True
+        payload = src.read_bytes()
+        ext = _slot_ext(src)
+        tgt = dst / f"{slot}{ext}"
+        existing = _slot_existing(dst, slot)
+        if existing is not None and existing != tgt:
+            # 已有旧扩展名槽位：同内容（逐像素）视为 no-op，不制造双份槽位
+            try:
+                from PIL import Image
+                same = Image.open(src).convert("RGB").tobytes() == Image.open(existing).convert("RGB").tobytes()
+            except Exception:
+                same = False
+            if same and not force:
+                staged.append({"slot": slot, "path": existing, "changed": False})
+                continue
+            existing.unlink()
         if tgt.is_file():
             changed = tgt.read_bytes() != payload
-            if not changed or not force:
-                if not changed:
-                    staged.append({"slot": slot, "path": tgt, "changed": False})
-                    continue
-                # 内容不同且没 force → 前面硬闸一已拦，这里不会到
+            if not changed:
+                staged.append({"slot": slot, "path": tgt, "changed": False})
+                continue
+            # 内容不同且没 force → 前面硬闸一已拦（未跟踪槽位允许覆盖）
         tgt.write_bytes(payload)
-        staged.append({"slot": slot, "path": tgt, "changed": changed})
+        staged.append({"slot": slot, "path": tgt, "changed": True})
     # 空槽 .gitkeep 移除（g0-reference 实测形态）
     gk = dst / ".gitkeep"
     if gk.exists():
@@ -308,13 +330,16 @@ def stage_images(ad: Path, outfit: str, mapping: dict, force: bool) -> list:
 def make_sheet(ad: Path, outfit: str, asset_stem: str) -> Path:
     """四视图横向拼图（front→left→back→right），同规格 4216×1072。
 
-    文件名 `<资产末段>-<服装>-四视图.png` 与既有同规格（雪菜-休闲裙-四视图.png）；
+    文件名 `<资产末段>-<服装>-四视图.jpg`（JPEG q95；同规格 4216×1072）；
     asset_stem 由调用方从资产目录名推（`永不枯萎的世界与终焉之花-雪菜` → `雪菜`）。
     """
     from PIL import Image
     src = ad / outfit / slots.REF / "三视图输入源"
-    imgs = [Image.open(src / f"{s}.png") for s in ("front", "left", "back", "right")
-            if (src / f"{s}.png").is_file()]
+    imgs = []
+    for s in ("front", "left", "back", "right"):
+        p = _slot_existing(src, s)
+        if p is not None:
+            imgs.append(Image.open(p).convert("RGB"))
     if len(imgs) < 4:
         return None
     canvas = Image.new("RGB", (SHEET_W * 4 + SHEET_GAP * 3 + SHEET_PAD_X * 2,
@@ -323,8 +348,8 @@ def make_sheet(ad: Path, outfit: str, asset_stem: str) -> Path:
         canvas.paste(im, (SHEET_PAD_X + i * (SHEET_W + SHEET_GAP), SHEET_PAD_Y))
     out_dir = ad / outfit / slots.REF / "整件三视图"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{asset_stem}-{outfit}-四视图.png"
-    canvas.save(out)
+    out = out_dir / f"{asset_stem}-{outfit}-四视图.jpg"
+    canvas.save(out, "JPEG", quality=95, subsampling=2)
     return out
 
 
@@ -393,7 +418,7 @@ def run(a) -> int:
     wp.parent.mkdir(parents=True, exist_ok=True)
     write_json(wp, doc, indent=1)
     # 汇报
-    print(f"[refintake] 入库 {len(staged)} 张 → {outfit}/{slots.REF}/三视图输入源/（JPEG→PNG 无缩放）")
+    print(f"[refintake] 入库 {len(staged)} 张 → {outfit}/{slots.REF}/三视图输入源/（原图字节落盘，JPEG 保留 .jpg）")
     for s in staged:
         print(f"  {s['slot']} ← {mapping[s['slot']].name}（{'重写' if s['changed'] else '同内容跳过'}）")
     if sheet:

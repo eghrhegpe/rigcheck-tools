@@ -209,14 +209,52 @@ class TestLanding(_Base):
             shutil.rmtree(orphan, ignore_errors=True)
 
 
+class TestOriginalBytes(_Base):
+    def test_jpeg_bytes_preserved_not_png(self):
+        # 2026-12-29：Tripo 导出以 JPEG 为主，refintake 旧行为 JPEG→PNG 把 2.2MB 胀成 4.9MB。
+        # 新行为：原图字节直接落 .jpg，不解码重编码，不生成 PNG。
+        self.assertEqual(self._run("--outfit", "常服", "--zip", str(self.fix / "*.jpeg"),
+                                   "--accept-mismatch"), 0)
+        dst = self.asset / "常服" / "参考图" / "三视图输入源"
+        for slot, srcname in (("front", "multiview_0_test.jpeg"), ("tpose", "upscaled_test.jpeg")):
+            self.assertTrue((dst / f"{slot}.jpg").is_file())
+            self.assertFalse((dst / f"{slot}.png").is_file())
+            self.assertEqual((dst / f"{slot}.jpg").read_bytes(),
+                             (self.fix / srcname).read_bytes())
+
+    def test_png_bytes_preserved(self):
+        png = self.fix / "multiview_0_png.png"
+        _mk_image(png, (200, 50, 50), 512)
+        self.assertEqual(self._run("--outfit", "常服", "--zip", str(png)), 0)
+        dst = self.asset / "常服" / "参考图" / "三视图输入源" / "front.png"
+        self.assertTrue(dst.is_file())
+        self.assertEqual(dst.read_bytes(), png.read_bytes())
+
+    def test_existing_png_same_pixels_no_duplicate_on_jpeg_intake(self):
+        # 旧资产槽位是 front.png，重跑同图 JPEG 源：逐像素相同 → no-op，不新增 front.jpg
+        old = self.asset / "常服" / "参考图" / "三视图输入源" / "front.png"
+        old.parent.mkdir(parents=True, exist_ok=True)
+        # 模拟旧 refintake 产物：把同一张 JPEG 解码后存成 PNG（逐像素与 JPEG 解码一致）
+        from PIL import Image
+        Image.open(self.fix / "multiview_0_test.jpeg").convert("RGB").save(old, "PNG")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-qm", "old png")
+        self.assertEqual(self._run("--outfit", "常服", "--zip", str(self.fix / "multiview_0_test.jpeg")), 0)
+        self.assertTrue(old.is_file())
+        self.assertFalse((old.parent / "front.jpg").exists())
+        self.assertFalse(self._readout()["staged"][0]["changed"])
+
+
 class TestSheet(_Base):
     def test_sheet_made_when_four_views(self):
         self.assertEqual(self._run("--outfit", "常服", "--zip", str(self.fix / "*.jpeg"),
                                    "--accept-mismatch"), 0)
-        sheet = self.asset / "常服" / "参考图" / "整件三视图" / "测试资产-常服-四视图.png"
+        sheet = self.asset / "常服" / "参考图" / "整件三视图" / "测试资产-常服-四视图.jpg"
         self.assertTrue(sheet.is_file())
         from PIL import Image
-        self.assertEqual(Image.open(sheet).size, (4216, 1072))
+        im = Image.open(sheet)
+        self.assertEqual(im.format, "JPEG")
+        self.assertEqual(im.size, (4216, 1072))
 
     def test_gitkeep_removed(self):
         gk = self.asset / "常服" / "参考图" / "三视图输入源" / ".gitkeep"

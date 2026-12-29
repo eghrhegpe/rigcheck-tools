@@ -2695,21 +2695,26 @@ def _auto_refs(model_path, views):
         return [], "模型不在资产目录内"
 
     views_dir = ref_root / "三视图输入源"
+    exts = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+    def _slot(name):
+        return next((views_dir / f"{name}{e}" for e in exts
+                     if (views_dir / f"{name}{e}").is_file()), None)
+    def _img_list(d):
+        return sorted(p for p in d.iterdir()
+                      if p.is_file() and p.suffix.lower() in exts) if d.is_dir() else []
     out = []
     for v in [x.strip() for x in views.split(",") if x.strip()]:
-        cands = {"front": ["front.png"], "back": ["back.png"],
-                 "side": ["left.png", "right.png"]}.get(v, ["front.png"])
-        hit = next((views_dir / c for c in cands if (views_dir / c).is_file()), None)
+        names = {"front": ["front"], "back": ["back"],
+                 "side": ["left", "right"]}.get(v, ["front"])
+        hit = next((p for p in (_slot(n) for n in names) if p is not None), None)
         if hit:
             out.append((v, str(hit)))
     if out:
         return out, "三视图输入源"
-    sheet_dir = ref_root / "整件三视图"
-    sheets = sorted(sheet_dir.glob("*.png")) if sheet_dir.is_dir() else []
+    sheets = _img_list(ref_root / "整件三视图")
     if len(sheets) == 1:
         return [(v, str(sheets[0])) for v in views.split(",")], "整件三视图(单图)"
-    art_dir = ref_root / "权威源立绘"
-    arts = sorted(art_dir.glob("*.png")) if art_dir.is_dir() else []
+    arts = _img_list(ref_root / "权威源立绘")
     if len(arts) == 1:
         return [("front", str(arts[0]))], "权威源立绘(仅正面)"
     return [], "未找到可用参考图"
