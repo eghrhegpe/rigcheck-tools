@@ -1032,6 +1032,101 @@ def gate(path, intent="bind", *, buried_area_recheck=False):
     return r
 
 
+# (代码前缀, 人话标签, 物理含义与后果)——按前缀匹配，先专后泛；未知代码回退通用说明并保留代码原名方便定位。
+_PLAIN_RULES = (
+    ("STRUCT_", "结构三行（人工证据项）",
+     "这一项不是机器能量出来的网格硬伤，而是要核对「零件/手指数量与独立手件」的结构证据。"),
+    ("SELF_INTERSECT", "面穿插/自交",
+     "网格面互相穿插扎进去了，绑骨后关节一弯容易撕裂、鼓包或穿出身体；若标的是「无 ≥20mm 真穿透、中档需目检」，"
+     "说明大穿帮已清零，剩下的是几毫米到十几毫米的小褶皱/叠层，挑露在外面的目检确认即可。"),
+    ("NEEDS_WELD", "顶点未焊接",
+     "接缝两侧有重合但没合并的顶点，绑骨拉伸时接缝容易被扯开；进门先焊通常是处理步骤，不等于模型报废。"),
+    ("WELD", "焊接检查", "检查重合顶点有没有并成一个整体。"),
+    ("UV_ABSENT", "UV（贴图坐标）",
+     "这件当前没带 UV 贴图坐标——白模生成源零 UV 很常见，不影响几何和绑骨权重，但下一步做贴图前要先展 UV 或走网页贴图。"),
+    ("UV_", "UV（贴图坐标）", "UV 铺展质量或岛数有提醒，主要影响后续贴图取色/绘制精度，对几何本身无破坏。"),
+    ("PART_WARN", "零件健康目检",
+     "有小零件的非流形边或翻面偏多、或有偏弱小部件，按清单目检确认是不是碎件/缺面即可；原始读数里标 INFO 的开放薄面接缝是正常结构，不算缺陷。"),
+    ("FACE_BONE_RATIO", "面数与骨数配比",
+     "估算每个骨骼平均摊到多少面：数值越大说明骨骼相对网格越密，蒙皮时多根骨容易互相抢权重；这条本身是参考读数。"),
+    ("FACING", "模型正脸朝向",
+     "几何脚本猜角色正脸朝哪（HIGH/MEDIUM 是对称轴与正反号的把握）。白模阶段纯几何可能把正反猜反，拿不准就出两张正反图看脸认方向。"),
+    ("NON_MANIFOLD", "非流形边", "存在一条边挂超过两个面等拓扑打结点，后面展 UV、细分或自动权重时可能报错。"),
+    ("NM", "非流形边", "存在一条边挂超过两个面等拓扑打结点，后面展 UV、细分或自动权重时可能报错。"),
+    ("OPEN", "开口边/破洞", "表面有未封闭的边或洞；裙摆、发片等单层薄片的边缘也可能长这样，要结合位置看是不是真破模。"),
+    ("BND", "边界边", "边界边（模型开口边）数量读数；薄片件天然有边，重点是数量是否异常多。"),
+    ("FLIP_SHEET", "翻面与薄片", "存在绕序不一致的面或零厚度薄片块：薄片单面无厚度，大幅摆动时可能露出反面；重点看露在外面的部位，藏在衣服里的可记为已知限制。"),
+    ("WIND", "面绕序/翻面", "部分面里外绕序不一致，可能导致渲染发黑或局部法线/权重方向异常。"),
+    ("FLIP", "面绕序/翻面", "部分面里外绕序不一致，可能导致渲染发黑或局部法线/权重方向异常。"),
+    ("RIGGED_NOTE", "已有骨骼提示", "这件已经带了骨架/权重，下面的处理流程跟纯几何白模不同。"),
+)
+
+
+def _plain_rule(code):
+    for prefix, label, meaning in _PLAIN_RULES:
+        if code.startswith(prefix):
+            return label, meaning
+    return "几何/规格检查项", "先看这条后面的 -> 动作建议和下方明细。"
+
+
+def plain_gate_lines(r):
+    """g1gate 人话解读层：先说能不能往下走，再逐条翻译非 PASS 项，最后给处理顺序。
+
+    注意：所有返回行均不含 '· '（test_g1gate_howto 用 out.count('· ') 卡死 HOWTO 条数），
+    且逐条行以 '- ' 开头、只对非 PASS 项各出一行。
+    """
+    checks = r.get("checks") or []
+    n_b = sum(1 for c in checks if c["level"] == "BLOCKED")
+    n_w = sum(1 for c in checks if c["level"] == "PASS_WITH_LIMITS")
+    n_p = sum(1 for c in checks if c["level"] == "PASS")
+    v = r.get("verdict")
+    out = []
+    if v == "BLOCKED":
+        out.append(f"一句话总结：先别进下一关——有 {n_b} 项硬问题（BLOCKED）会卡住绑定、贴图或导致动作穿帮，另有 {n_w} 条提醒、{n_p} 项已通过。")
+    elif v == "PASS_WITH_LIMITS":
+        out.append(f"一句话总结：能往前走，但不是满分通过（PASS_WITH_LIMITS）——有 {n_w} 条提醒不阻断下一关，"
+                   f"需要你知道并把原因记进说明/known_limits；另有 {n_p} 项直接通过、{n_b} 项阻断。")
+    else:
+        out.append(f"一句话总结：机器体检通过（PASS）——0 项阻断、0 项必须记下的限制（共 {n_p} 项通过）。")
+
+    if any(c.get("exec") == "UNVERIFIED" for c in checks):
+        out.append("标记小词典：【要拦下】=阻断项（BLOCKED），【要留意】=提醒项（PASS_WITH_LIMITS），"
+                   "【本次未验证】=这项没拿到完整实测证据（对应下方明细行首的 ? 号），不代表已经合格。")
+    flagged = [c for c in checks if c["level"] != "PASS"]
+    for c in flagged:
+        label, meaning = _plain_rule(c["code"])
+        tag = "【要拦下】" if c["level"] == "BLOCKED" else "【要留意】"
+        if c.get("exec") == "UNVERIFIED":
+            tag += "【本次未验证】"
+        out.append(f"- {tag}{c['code']}（{label}）：{meaning} 原始读数：{c['detail']}")
+        if (c["code"].startswith("STRUCT_") and c.get("exec") != "OK"
+                and (c["level"] == "BLOCKED" or "--require-structure" in str(c.get("detail", "")))):
+            out.append(f"  这项怎么处理：不是手指一定错了，而是严格模式要求「有证据/人工签字」。人工核对确认无误后，"
+                       f"由你自己加 --accept-struct {c['code']} 签收放行（工具不代签）。")
+
+    geom_b = [c for c in checks if c["level"] == "BLOCKED" and not c["code"].startswith("STRUCT_")]
+    struct_b = [c for c in checks if c["level"] == "BLOCKED" and c["code"].startswith("STRUCT_")]
+    if geom_b and struct_b:
+        out.append(f"处理顺序：分两条线收尾——先按下方鼠标步骤（HOWTO）修掉 {len(geom_b)} 个【网格几何类】阻断项；"
+                   f"另外 {len(struct_b)} 个【结构三行】是证据/签收问题，去对照参考图核实后由人工加 --accept-struct 签收，"
+                   "不是去 Blender 改网格。两边齐了再重跑 g1gate。")
+    elif geom_b:
+        out.append(f"处理顺序：先集中把上面 {len(geom_b)} 个几何/网格类【要拦下】项按下方展开的「鼠标步骤」（HOWTO）处理掉，"
+                   "重跑 g1gate 归零后，再回头决定那几条【要留意】是否写进 known_limits 继续走。")
+    elif struct_b:
+        out.append(f"处理顺序：网格几何本身没有被拦——卡住出口的是 {len(struct_b)} 个【结构三行】的人工证据项。"
+                   "按 g1-white-model-check 清单对照灰模与参考图，确认五官/部件、手指数与指间分离都没问题后，"
+                   "由你自己加 --accept-struct <代码> 签收再重跑（工具不代签）；这一步不需要去改网格。")
+    elif v == "PASS_WITH_LIMITS":
+        out.append("接下来怎么走：确认这几条提醒你能接受（尤其把原因写进说明/known_limits），然后按出口推进——"
+                   "G2 贴图在「网页展 UV（适合整模）」和「拆分补全后网页贴图」里二选一；"
+                   "出口硬闸提醒：不要跳过贴图直接去绑定。最后仍要人工看灰模正/背和三视角对照参考图，确认没有面桥。")
+    else:
+        out.append("接下来怎么走：机器这关过了，接着按出口二选一做贴图准备（G2 网页展 UV 或 拆分补全），"
+                   "不要跳过贴图直接绑定；机器替代不了的两步人工检查照旧——灰模正/背目视完整 + 三视角并排对照参考图无面桥。")
+    return out
+
+
 def render(r):
     lines = [f"== g1gate {r['file']}（{r['ext']}, src={r['src_sha']}, rev={r['g1gate_rev']}） =="]
     mark = {"PASS": "√", "PASS_WITH_LIMITS": "!", "BLOCKED": "×"}
@@ -1099,6 +1194,7 @@ def render(r):
     if r.get("structure_required"):
         lines.append("结构层严格模式（--require-structure）：STRUCT_PARTS_PRESENT / STRUCT_HAND_COUNT / "
                      "STRUCT_HAND_SPLIT 无证据即阻断；人工签字放行走 --accept-struct <code>[,<code>]")
+    lines[1:1] = ["---- 人话解读（先看这段，下面逐项明细供核对） ----", *plain_gate_lines(r)]
     return "\n".join(lines)
 
 
