@@ -643,9 +643,56 @@ def _analyze_blender(path, mode="strays", render_dir=None, tag=None):
     out["cloud"] = {"total_pts": int(len(P_all)), "body_pts": int(len(P)), **shells}
     out["note"] = "Blender 导入后世界坐标口径（含导入器轴变换）"
     if render_dir:
-        out["renders"] = render_candidates(P, fit["fb_axis"], up, render_dir,
-                                           tag or os.path.splitext(out["file"])[0])
+        # 传「已带方向的正面外向轴」而非未乘 d 的 fit["fb_axis"]：保证 cand_a 相机固定
+        # 站在 front 标签那一侧、cand_b 站在 back 一侧，文件名与文字说明永远对得上。
+        out["renders"] = render_candidates(P, np.array(_AXIS_VEC[out["front"]], dtype=float), up,
+                                           render_dir, tag or os.path.splitext(out["file"])[0])
+        out["render_notes"] = render_candidate_notes(out)
     return out
+
+
+def _human_axis(lbl):
+    """'-X' → 'X-'、'+X' → 'X+'，贴近口语读法（仅展示层用，JSON 原字段格式不变）。"""
+    lbl = str(lbl).upper()
+    return f"{lbl[1:]}{lbl[0]}" if lbl[:1] in ("+", "-") and len(lbl) == 2 else lbl
+
+
+def _frame_zh(r):
+    return {
+        "blender-world": "Blender 世界坐标（Z 轴向上）",
+        "glb-world": "GLB 世界坐标（导入后口径）",
+        "world": "场景世界坐标",
+        "file": "文件本地坐标（OBJ 本地 Y 轴向上）",
+    }.get(r.get("frame"), f"坐标口径 {r.get('frame')}")
+
+
+def plain_facing_line(r):
+    """一句人话说清脚本判的「角色正面外法线」指向，并标出坐标系，不与相机视线混淆。"""
+    fl = _human_axis(r["front"])
+    bl = _human_axis(r.get("back") or ("+" if r["front"][0] == "-" else "-") + r["front"][1])
+    return (f"本朝向脚本认为：角色正面朝 {fl}（{_frame_zh(r)}下正脸向外的方向），"
+            f"背面朝 {bl}；下面说的「相机放在哪侧 / 镜头朝哪看」是相机动作，不等于角色朝向。")
+
+
+def render_candidate_notes(r):
+    """与 r['renders'] 一一对应的图注：明确相机站位侧、镜头朝向、按脚本预期拍到正脸还是后脑。"""
+    fl_s = r["front"]
+    fl = _human_axis(fl_s)
+    bl_s = r.get("back") or ("+" if fl_s[0] == "-" else "-") + fl_s[1]
+    bl = _human_axis(bl_s)
+    notes = []
+    for i, p in enumerate(r.get("renders", [])):
+        stem = os.path.splitext(os.path.basename(p))[0]
+        short = "cand_a" if i == 0 else ("cand_b" if i == 1 else stem)
+        if i == 0:
+            notes.append(
+                f"{short}（{stem}）：按脚本判断（角色正面朝 {fl}），相机放在 {fl} 侧（角色前方一侧），"
+                f"镜头朝 {bl} 看 —— 这张预期拍正脸；若图里是后脑勺，说明脚本方向判反了，真实正面朝 {bl}。")
+        else:
+            notes.append(
+                f"{short}（{stem}）：按脚本判断（角色正面朝 {fl}），相机放在 {bl} 侧（角色后方一侧），"
+                f"镜头朝 {fl} 看 —— 这张预期拍后脑/背面；若图里是正脸，说明脚本方向判反了，真实正面朝 {bl}。")
+    return notes
 
 
 def render(r):
@@ -678,6 +725,10 @@ def render(r):
         ln.append(f"⚠ 待定   : 候选 {r['candidates']} → 加 --render 出两图，或绑骨后 facing.py 复核")
     else:
         ln.append(f"复核      : {r['note']}")
+    ln.insert(5, "人话      : " + plain_facing_line(r))
+    for p, nt in zip(r.get("renders", []), render_candidate_notes(r)):
+        ln.append(f"图        : {p}")
+        ln.append(f"图说明    : {nt}")
     return "\n".join(ln)
 
 
@@ -729,8 +780,6 @@ def main(argv=None):
         print(json.dumps(r, ensure_ascii=False))
     else:
         print(render(r))
-        for p in r.get("renders", []):
-            print("图        :", p)
     if r.get("refused"):
         return 2                       # 拒绝执行：输入读不出/工具没产出，没形成判据
     return 0 if r.get("ok") else 1
