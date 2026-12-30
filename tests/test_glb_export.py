@@ -151,6 +151,28 @@ class GlbExport(unittest.TestCase):
         self.assertIn("mesh=Body", out)
         self.assertIn("arm=Rig", out)
 
+    def test_relocate_missing_asset_only(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t) / "assets"
+            root.mkdir()
+            target = root / "tex.jpg"
+            target.touch()
+            outside = Path(t) / "other.jpg"
+            outside.touch()
+            bpy = FakeBpy()
+            calls = []
+            def image(path):
+                return NS(filepath=path, source="FILE", packed_file=None, name="tex",
+                          reload=lambda: calls.append("reload"), pack=lambda: calls.append("pack"))
+            bpy.data.images = [image(p) for p in (
+                r"/old\rigcheck-assets\tex.jpg", "/old/rigcheck-assets/../other.jpg",
+                "/old/tex.jpg", str(outside))]
+            with patch.dict("os.environ", {"RIGCHECK_ASSETS": str(root)}), patch.object(RiglibStub, "payload", _minimal_glb(1)):
+                self._run_with_bpy(bpy, [_arm(), _mesh()], [], tmp=Path(t))
+            self.assertEqual(calls, ["reload", "pack", "pack"])
+            self.assertEqual(Path(bpy.data.images[0].filepath), target.resolve())
+
     def test_missing_named_mesh_refuses(self):
         _, riglib, _ = self._run([_arm(), _mesh("Body")], ["--mesh", "Nope"], expect_exit=2)
         self.assertEqual(riglib.calls, [])

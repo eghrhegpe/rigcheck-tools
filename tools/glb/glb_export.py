@@ -45,6 +45,22 @@ def parse_argv():
     return ap.parse_args(rest)
 
 
+def _relocated_texture(filepath):
+    """仅恢复带资源仓锚点的失效绝对路径，不按文件名猜测。"""
+    from pathlib import PureWindowsPath
+    from rigcheck_util import default_asset_root
+
+    path = filepath.replace("\\", "/")
+    if path.startswith("//") or not (path.startswith("/") or PureWindowsPath(path).is_absolute()):
+        return None
+    _, marker, suffix = path.partition("/rigcheck-assets/")
+    if not marker or ":" in suffix or ".." in suffix.split("/"):
+        return None
+    root = default_asset_root().resolve()
+    target = (root / suffix).resolve()
+    return target if target.is_relative_to(root) and target.is_file() else None
+
+
 def _blend_tex_images():
     """blend 侧有多少张图被材质真正引用（TEX_IMAGE 节点上的 image）。"""
     used = set()
@@ -110,9 +126,14 @@ def main():
         if img.packed_file is not None or img.source != "FILE":
             continue
         if not Path(bpy.path.abspath(img.filepath)).exists():
-            print(f"PACK_FAIL|{img.name}|{img.filepath}")
-            failed += 1
-            continue
+            target = _relocated_texture(img.filepath)
+            if target is None:
+                print(f"PACK_FAIL|{img.name}|{img.filepath}")
+                failed += 1
+                continue
+            img.filepath = str(target)
+            img.reload()
+            print(f"PACK_RELINK|{img.name}|{target}")
         img.pack()
         packed += 1
     print(f"PACK|packed={packed} failed={failed}")

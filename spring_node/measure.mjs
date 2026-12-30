@@ -20,7 +20,7 @@
 //     [--step-deg 20] [--dt 0.0166667]
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,7 +57,7 @@ function depPath(...parts) {
       `npm --prefix .work/spring_node_deps install three@0.187.0 @pixiv/three-vrm@3.6.1`);
     process.exit(2);
   }
-  return p;
+  return pathToFileURL(p).href;
 }
 
 globalThis.self ??= globalThis;  // GLTFLoader 在 node 下引用 self
@@ -204,7 +204,7 @@ function parseEvidence(gltf, vrm, glbPath) {
   const colliderGroups = (sb.colliderGroups ?? []).map((g) => ({
     name: g.name ?? null,
     colliders: (g.colliders ?? []).map((ref) => {
-      const c = colliders[ref.collider];
+      const c = colliders[Number.isInteger(ref) ? ref : ref?.collider];
       return c ? c.name : null;
     }),
   }));
@@ -218,6 +218,7 @@ function parseEvidence(gltf, vrm, glbPath) {
       chains,
       engineJoints,
       colliderCount: colliders.length,
+      colliders,
       colliderGroups,
     },
     meta: vrm.meta ? {

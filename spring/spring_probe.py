@@ -170,6 +170,7 @@ def parse_vrm(glb: str | Path) -> dict:
             "jointCount": sum(c["jointCount"] for c in chains),
             "chains": chains,
             "colliderCount": len(colliders),
+            "colliders": colliders,
             "colliderGroups": collider_groups,
         },
     }

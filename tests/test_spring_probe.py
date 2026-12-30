@@ -68,6 +68,15 @@ class SpringParseTests(unittest.TestCase):
                          BASELINE["parse"]["gravityDir"])
         self.assertAlmostEqual(joint["hitRadius"], BASELINE["parse"]["hitRadius"])
 
+    def test_capsule_geometry_retained(self):
+        from unittest.mock import patch
+        doc = sp.read_glb_doc(GLB)
+        shape = {"capsule": {"offset": [0, 0, 0], "tail": [0, .2, 0], "radius": .05}}
+        doc["extensions"]["VRMC_springBone"]["colliders"] = [{"node": 0, "shape": shape}]
+        with patch.object(sp, "read_glb_doc", return_value=doc):
+            result = sp.parse_vrm(GLB)["spring"]
+        self.assertEqual(result["colliders"][0]["shape"], shape)
+
     def test_colliders_empty(self):
         s = self.report["spring"]
         self.assertEqual(s["colliderCount"], BASELINE["parse"]["collider_count"])
@@ -87,6 +96,23 @@ class SpringRuntimeTests(unittest.TestCase):
             raise unittest.SkipTest(f"node 依赖/运行不可用：{e}") from e
         cls.metrics = cls.runtime["runtime"]["metrics"]
         cls.node_parse = cls.runtime["parse"]
+
+    def test_node_collider_index_zero(self):
+        import tempfile
+        from spring.spring_inject import read_glb, write_glb
+        doc, binary = read_glb(GLB)
+        sb = doc["extensions"]["VRMC_springBone"]
+        node = sb["springs"][0]["joints"][0]["node"]
+        shape = {"sphere": {"offset": [0, 0, 0], "radius": .01}}
+        sb["colliders"] = [{"node": node, "shape": shape}]
+        sb["colliderGroups"] = [{"name": "cg", "colliders": [0]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "indexed.glb"
+            write_glb(path, doc, binary)
+            actual = sp.run_runtime(path)["parse"]["spring"]
+            expected = sp.parse_vrm(path)["spring"]
+            for key in ("colliderGroups", "colliders"):
+                self.assertEqual(actual[key], expected[key])
 
     def test_node_parse_agrees_with_python_parse(self):
         py = sp.parse_vrm(GLB)
