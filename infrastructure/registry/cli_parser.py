@@ -665,9 +665,9 @@ def _parse_skirt(sub, common, commands):
     cv.set_defaults(func=commands["cmd_coverage_lian"])
 
     rl = sub.add_parser("rebuild-lian",
-                        help="莲：建裙骨→注弹簧→一步闸→原子安装（30s；漏 env 就是炸毛，别手拼）",
+                        help="旧 LIN 基座重新绑裙并导出弹簧 VRM。莲常服 v24 已绑件重导用 glb_export → vrm_patch",
                         parents=[common])
-    rl.add_argument("--base", required=True, help="T-pose 基座 blend（如 lian_tpose/_work/lk3.blend）")
+    rl.add_argument("--base", required=True, help="旧 T-pose 基座 blend，需含 tripo_part_7 和 tripo_part_4")
     rl.add_argument("--out", default="", help="中间件目录（默认临时目录）")
     rl.add_argument("--dest", default=os.environ.get("RIGCHECK_LIAN_DEST", ""),
                     help="安装目标目录（默认取 RIGCHECK_LIAN_DEST，未设为空）")
