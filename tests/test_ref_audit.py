@@ -2,7 +2,7 @@
 """test_ref_audit.py — 参考图分区体检的回归（2026-12-03）。
 
 钉住的是「AI 该喂哪张图」这件事本身，不是目录名好不好看：
-1. 权威源只能 1 张（多 = 没做选择）；
+1. 权威源立绘目录存在且非空（同套可多张供 T-pose 多图参考；空目录硬拦，不卡张数）；
 2. 输入源里不许出现合集图（Tripo 要拆单张、最多 4 张）；
 3. 生成输入位不许指向 整件三视图/分件图/补充参考/选稿池；
 4. 旧名（原始立绘 / views）能容忍读取，但必须报「待改名」；
@@ -67,27 +67,37 @@ class T1_合规(_Base):
         self.assertEqual(self.audit(), [])
 
 
-class T2_权威源唯一(_Base):
-    def test_two_art_files_with_pointer_is_soft(self):
-        """同服装多张是允许的（正面出图差时用侧身），只要有指针指明挑的是哪张。"""
+class T2_权威源多立绘(_Base):
+    def test_two_art_files_with_pointer_no_n1(self):
+        """同套多张立绘供多图 T-pose 输入：有指针时也不报 N1 张数告警。"""
         self.png(ra.ART, "a.png")
-        self.png(ra.ART, "b-侧身.png")
+        self.png(ra.ART, "b.png")
         self.png(ra.VIEW, "front.png")
         self.refs({"character_art": f"{OUTFIT}/参考图/{ra.ART}/a.png",
                    "views": {"front": f"{OUTFIT}/参考图/{ra.VIEW}/front.png"}})
-        found = self.audit()
-        self.assertEqual([f for f in found if f["level"] == "hard"], [])
-        self.assertTrue(any("备用视角" in f["msg"] for f in found), found)
+        self.assertEqual([f for f in self.audit() if f["code"] == "N1"], [])
 
-    def test_two_art_files_without_pointer_is_hard(self):
-        """没有指针时，脚本无法知道 AI 挑的是哪张，这才是要报的。"""
+    def test_two_art_files_registered_without_pointer_not_hard(self):
+        """已登记 refs.outfits 但无单张指针：多张立绘不再触发 N1 硬拦或软告警。"""
         self.png(ra.ART, "a.png")
         self.png(ra.ART, "b.png")
         self.png(ra.VIEW, "front.png")
         self.refs({"views": {"front": f"{OUTFIT}/参考图/{ra.VIEW}/front.png"}})
-        hard = [f for f in self.audit() if f["level"] == "hard"]
+        self.assertEqual([f for f in self.audit() if f["code"] == "N1"], [])
+
+    def test_two_art_files_unregistered_no_n1(self):
+        """未登记 refs.outfits 的服装层放多张立绘同样不触发 N1。"""
+        self.png(ra.ART, "a.png")
+        self.png(ra.ART, "b.png")
+        self.png(ra.VIEW, "front.png")
+        self.assertEqual([f for f in self.audit() if f["code"] == "N1"], [])
+
+    def test_empty_art_dir_still_hard(self):
+        """负控：权威源立绘空目录仍是 N1 硬闸（移除唯一性不等于允许空目录）。"""
+        (self.out / "参考图" / ra.ART).mkdir(parents=True)
+        self.png(ra.VIEW, "front.png")
+        hard = [f for f in self.audit() if f["level"] == "hard" and f["code"] == "N1"]
         self.assertEqual(len(hard), 1)
-        self.assertEqual(hard[0]["code"], "N1")
 
     def test_legacy_names_are_tolerated_but_flagged(self):
         """旧名要多报一条「待改名」的软提醒，而不是当缺失报硬错。"""

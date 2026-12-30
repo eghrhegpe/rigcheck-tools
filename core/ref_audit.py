@@ -8,7 +8,7 @@ T-pose 和放松站姿的侧面混用）；绑骨要的姿势是 A/T-pose、两�
 把权威立绘直接当生成输入，模型会把动态姿势和手持物一起烘进网格，绑定必然出问题。
 
 所以这里判四件事：
-    N1 权威源立绘/ 恰好 1 张        —— 多于 1 张 = 还没做选择，AI 不知道喂哪张
+    N1 权威源立绘/ 存在且非空      —— 同套可多张（T-pose 多图参考输入），不逼唯一、不要求单张指针
     N2 三视图输入源/ 是拆开的单张   —— 里面出现「三视图.png」这种合集 = 上传方式错了
     N3 生成输入位不许指向非输入区   —— views/character_art 不能指到 整件三视图/分件图/补充参考/选稿池
     N4 参考图/ 下的目录名在白名单   —— 旧名（原始立绘、views）报「待改名」，怪名字直接报
@@ -35,7 +35,7 @@ from core import slots
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
 
 # ── 新分区名（本文件是它们的单一事实源） ──────────────────────────────────
-ART = "权威源立绘"           # 游戏原生立绘，1 张，只做核对，不当生成输入
+ART = "权威源立绘"           # 同套选定立绘（可多张），多图 T-pose 参考与配色对照，不当三视图输入
 ART_OLD = "原始立绘"         # 旧名，容忍
 VIEW = "三视图输入源"         # 真正喂给图生 3D 的单张视图
 VIEW_OLD = "views"           # 旧名，容忍
@@ -112,26 +112,16 @@ def audit_ref(d: Path, refs: dict, outfit: str, add, asset_level: bool = False) 
         n = len(pics)
         if n == 0:
             add("N1", f"{art_dir.name}/ 是空的", "hard")
-        elif n > 1:
-            # 同服装多张是允许的：AI 生成时挑一张，其余当备用视角（正视图遮手臂时用侧身）。
-            # 脚本不替人删图，只钉住「挑的是哪张」可复核。
-            ptr = _art_of(refs, outfit) if not asset_level else (refs.get("character_art") or "")
-            if not ptr and not asset_level:
-                # 主服装的 character_art 只写在资产级（茉子/芦花/战舰/莲 都是这么记的）
-                top = refs.get("character_art") or ""
-                ptr = top if top.startswith(f"{outfit}/") else ""
-            registered = asset_level or outfit in (refs.get("outfits") or {})
-            inside = (f"{slots.REF}/{art_dir.name}/" if asset_level
-                      else f"{outfit}/{slots.REF}/{art_dir.name}/")
-            if ptr and inside in ptr:
-                add("N1", f"{art_dir.name}/ 有 {n} 张同服装立绘，refs 指向 {ptr.rsplit('/', 1)[-1]}；其余按备用视角保留（脚本不动）", "soft")
-            elif not registered:
-                add("N1", f"{art_dir.name}/ 有 {n} 张，而这套服装没登记 refs.outfits：挑哪张无从复核", "soft")
-            else:
-                add("N1", f"{art_dir.name}/ 有 {n} 张，但 refs 没指进这个目录：AI 挑哪张无从复核", "hard")
+        elif asset_level and n > 1:
+            # 资产级权威源堆多张跨套候选仍硬拦（碧蓝 13 张混放教训）；服装层内同套多张不受此限。
+            add("N1", f"资产级 {art_dir.name}/ 堆了 {n} 张立绘：同套多张请下沉到各服装层，未归属候选放 选稿池/", "hard")
+        else:
+            # 同套多张立绘是常态：T-pose 绘制始终输入多张参考图。服装层 N1 不判张数唯一、
+            # 不要求单张 character_art 指针，也不催把备选挪去选稿池；脚本不动图。
+            # 仅保留文件名疑似跨服装（换装/誓约/改造）的软提醒。
             hits = [p.name for p in pics if any(k in p.stem for k in ("换装", "誓约", "改造"))]
             if hits:
-                add("N1", f"其中 {len(hits)} 张看着是别的服装（{', '.join(hits[:3])}）：换装/誓约/改造通常各属一套", "soft")
+                add("N1", f"其中 {len(hits)} 张文件名像别的服装（{', '.join(hits[:3])}）：换装/誓约/改造通常各属一套", "soft")
         if art_dir.name == ART_OLD:
             add("N4", "参考图/原始立绘/ 待改名为 权威源立绘/（名字说的是「最早」，实际要的是「权威」）", "soft")
 
