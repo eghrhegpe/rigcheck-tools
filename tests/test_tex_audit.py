@@ -262,6 +262,32 @@ def main() -> int:
     check(T._verify_pair(same_a, same_b) == 0, "verify-pair：同件 rc=0")
     check(T._verify_pair(same_a, other) == 1, "verify-pair：异件 rc=1")
 
+    # 7c) WebP 头解析：无损/扩展/有损三种块 + 截断不崩
+    def _webp_vp8x(w, h):
+        return (b"RIFF" + (18).to_bytes(4, "little") + b"WEBP" + b"VP8X"
+                + (10).to_bytes(4, "little") + b"\x00" * 4
+                + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little"))
+
+    def _webp_vp8l(w, h):
+        bits = (w - 1) | ((h - 1) << 14)
+        return (b"RIFF" + (14).to_bytes(4, "little") + b"WEBP" + b"VP8L"
+                + (5).to_bytes(4, "little") + b"\x2f" + bits.to_bytes(4, "little"))
+
+    def _webp_vp8(w, h):
+        payload = b"\x00\x00\x00\x9d\x01\x2a" + (w & 0x3FFF).to_bytes(2, "little") + (h & 0x3FFF).to_bytes(2, "little")
+        return b"RIFF" + (4 + len(payload)).to_bytes(4, "little") + b"WEBP" + b"VP8 " + len(payload).to_bytes(4, "little") + payload
+
+    for label, blob, want in (
+        ("VP8X 4096x2048", _webp_vp8x(4096, 2048), (4096, 2048)),
+        ("VP8L 2048x1024", _webp_vp8l(2048, 1024), (2048, 1024)),
+        ("VP8 1024x512", _webp_vp8(1024, 512), (1024, 512)),
+        ("截断 WebP", _webp_vp8l(2048, 1024)[:22], None),
+    ):
+        wp = tmp / f"{label}.webp"
+        wp.write_bytes(blob)
+        got = T.image_size(wp)
+        check(got == want, f"WebP 头解析 {label} -> {got}")
+
     # 8) 退出码：有红项 → 1
     rc = T.main(["--root", str(root), "--quiet"])
     check(rc == 1, "有红项时 rc=1")

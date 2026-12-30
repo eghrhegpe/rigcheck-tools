@@ -122,19 +122,46 @@ def _tga_size(b: bytes):
     return None
 
 
+def _webp_size(b: bytes):
+    """只读 RIFF/WebP 块头；支持 VP8X（扩展）、VP8L（无损）、VP8（有损）。"""
+    if len(b) < 25 or b[:4] != b"RIFF" or b[8:12] != b"WEBP":
+        return None
+    chunk = b[12:16]
+    if chunk == b"VP8X":
+        if len(b) < 30:
+            return None
+        w = 1 + int.from_bytes(b[24:27], "little")
+        h = 1 + int.from_bytes(b[27:30], "little")
+        return (w, h)
+    if chunk == b"VP8L":
+        if b[20] != 0x2F:
+            return None
+        bits = int.from_bytes(b[21:25], "little")
+        w = (bits & 0x3FFF) + 1
+        h = ((bits >> 14) & 0x3FFF) + 1
+        return (w, h)
+    if chunk == b"VP8 ":
+        if len(b) < 30 or b[23:26] != b"\x9d\x01\x2a":
+            return None
+        w = int.from_bytes(b[26:28], "little") & 0x3FFF
+        h = int.from_bytes(b[28:30], "little") & 0x3FFF
+        return (w, h) if w and h else None
+    return None
+
+
 def image_size(path: Path):
-    """只读文件头，不加载整图。EXR/WebP 返回 None。"""
+    """只读文件头，不加载整图。支持 PNG / JPEG / TGA / WebP；其余返回 None。"""
     try:
         with open(path, "rb") as f:
             head = f.read(65536)
     except OSError:
         return None
-    return png_dimensions(head) or _jpeg_size(head) or _tga_size(head)
+    return png_dimensions(head) or _jpeg_size(head) or _tga_size(head) or _webp_size(head)
 
 
 def _size_of_bytes(b: bytes):
     head = b[:65536]
-    return png_dimensions(head) or _jpeg_size(head)
+    return png_dimensions(head) or _jpeg_size(head) or _webp_size(head)
 
 
 # ---------------------------------------------------------------- GLB
