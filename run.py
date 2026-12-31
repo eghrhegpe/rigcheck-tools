@@ -2275,6 +2275,16 @@ def cmd_fbxsunset(a) -> int:
     return fbx_sunset.main(argv)
 
 
+def cmd_sheetsunset(a) -> int:
+    """四视图拼图/多视图只读扫描：输入源已有可用单图时提醒删 整件三视图/ 拼图，不删不改。"""
+    from tools.asset import sheet_sunset
+    argv = ["--root", str(a.root)]
+    if getattr(a, "json_out", None):
+        argv += ["--json", str(a.json_out)]
+    argv += ["--list-limit", str(getattr(a, "list_limit", 20))]
+    return sheet_sunset.main(argv)
+
+
 def cmd_refintake(a) -> int:
     """参考图入库收口（2026-12-18）：槽位冲突 + 服装归属双硬闸 → 落盘/拼图/读数。判据零新增。"""
     from tools.asset import refintake

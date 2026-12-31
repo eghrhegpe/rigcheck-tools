@@ -1416,6 +1416,17 @@ def _parse_misc(sub, common, commands):
                     help="终端每类最多列几条（默认 20；0=全部）")
     fs.set_defaults(func=commands["cmd_fbxsunset"])
 
+    ss = sub.add_parser("sheetsunset",
+                        help="四视图拼图/多视图只读扫描：三视图输入源已有可用单图（front+≥1其他视角）时，提醒删除整件三视图/ 拼图；不删不改",
+                        parents=[common])
+    ss.add_argument("--root", default=str(default_asset_root()),
+                    help="资产根（默认 rigcheck-assets）")
+    ss.add_argument("--json", dest="json_out", default=None,
+                    help="机读报告落盘路径（可选；不传则不写文件）")
+    ss.add_argument("--list-limit", type=int, default=20,
+                    help="终端每类最多列几个服装层（默认 20；0=全部）")
+    ss.set_defaults(func=commands["cmd_sheetsunset"])
+
     it = sub.add_parser("intake",
                         help="下载目录进门分析（122）：散件/zip 待认领时快速层；已知资产+批变体走 genintake",
                         parents=[common])

@@ -724,6 +724,7 @@ tools/asset/outfit_new.py
 tools/asset/pathwarn.py
 tools/asset/ref_audit.py
 tools/asset/refintake.py
+tools/asset/sheet_sunset.py
 tools/asset/source_scan.py
 tools/body/body_adjust.py
 tools/body/body_anthropometry.py
