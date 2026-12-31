@@ -111,7 +111,7 @@ def _parse_gate(sub, common, commands):
     vc.add_argument("--models", nargs="*", default=[])
     vc.add_argument("--glob", default="")
     vc.add_argument("--ref-front", default="")
-    vc.add_argument("--ref-auto", action="store_true", help="按资产槽位自动选参考：三视图输入源 → 整件三视图 → 权威源立绘")
+    vc.add_argument("--ref-auto", action="store_true", help="按资产槽位自动选参考：三视图输入源 → 权威源立绘（不读已退役的整件三视图/）")
     vc.add_argument("--ref-back", default="")
     vc.add_argument("--outdir", required=True)
     vc.add_argument("--views", default="front,back,right", help="side 会归一为 right")

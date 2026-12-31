@@ -87,7 +87,15 @@ cards=[
 ('POSE TEST','摆臂，屈膝','放慢动作，看骨骼如何带动网格。'),
 ('RUN CYCLE','迈开脚步','在 Blender 里，用代码驱动跑步循环。'),
 ('RIGCHECK','RigCheck','从一张立绘，到一个会动的角色。')]
-art=[Image.open(next(root.glob('参考图/'+folder+'/*.png'))).convert('RGB') for folder in ('权威源立绘','整件三视图')]
+def _art_image(pats):
+    for pat in pats:
+        hit = next(root.glob(pat), None)
+        if hit is not None:
+            return Image.open(hit).convert('RGB')
+    raise FileNotFoundError(f'no art image under {root} for {pats}')
+# 整件三视图/ 已退役（2026-12-31）：视角图改从 三视图输入源/ 取单张
+art=[_art_image(['参考图/权威源立绘/*.png','参考图/权威源立绘/*.webp','参考图/权威源立绘/*.jpg']),
+     _art_image(['参考图/三视图输入源/front.*','参考图/三视图输入源/tpose.*','参考图/三视图输入源/*.png','参考图/三视图输入源/*.webp'])]
 atlas=tex.resize((456,456))
 chart=Image.new('RGB',atlas.size,ink)
 pen=ImageDraw.Draw(chart)

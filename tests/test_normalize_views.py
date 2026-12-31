@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""test_normalize_views.py — 三视图拆分规范化的回归（2026-12-03）。
+"""test_normalize_views.py — 三视图拆分规范化的回归（2026-12-03；2026-12-31 起合集只报不搬）。
 
 三件事：
 1. 方向词优先于姿势词：`T姿势_back.png` 是背面 T 姿，归 back，不是 tpose；
-2. 合集（`三视图.png`）挪到 整件三视图/，并从 refs.views 里摘掉（合集不能当输入）；
+2. 合集（`三视图.png`）只报不动：留在 三视图输入源/ 原地，不搬 整件三视图/、不进 refs.views
+   （2026-12-31 起拼图只减不增，整件三视图/ 为历史核读槽）；
 3. 同视角撞名不覆盖，原地不动等人决定。
 
 跑法：python test_normalize_views.py
@@ -75,13 +76,14 @@ class T2_改名(_Base):
         for rel in v.values():
             self.assertTrue((self.asset / rel).is_file(), rel)
 
-    def test_sheet_moves_to_sheet_dir(self):
+    def test_sheet_reported_not_moved(self):
         self.pic("丛雨-和服-三视图.png")
         nv.run(self.root, write=True)
-        self.assertTrue((self.asset / OUTFIT / "参考图" / "整件三视图" / "丛雨-和服-三视图.png").is_file())
+        # 合集留在输入源原地（只报不动），不新建/不搬 整件三视图/
+        self.assertTrue((self.views / "丛雨-和服-三视图.png").is_file())
+        self.assertFalse((self.asset / OUTFIT / "参考图" / "整件三视图").exists())
         self.assertEqual(self.data()["refs"]["outfits"][OUTFIT]["views"], {})
-        arch = self.data()["files"]["archived"]
-        self.assertTrue(any("整件三视图" in v for v in arch.values()), arch)
+        self.assertNotIn("files", self.data())
 
     def test_conflict_does_not_overwrite(self):
         self.pic("front.png")

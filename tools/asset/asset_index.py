@@ -69,7 +69,7 @@ def part_of(name, path_rel=""):
         return "身体"
     if "立绘" in path_rel:
         return "整件"
-    if "整件三视图" in path_rel or "三视图输入源" in path_rel:
+    if "三视图输入源" in path_rel:
         return "整件"
     n = name.replace("无头", "")
     for k, v in PART_KEYS:

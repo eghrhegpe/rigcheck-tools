@@ -2683,10 +2683,10 @@ def _entrycheck_body(a) -> int:
 
 
 def _auto_refs(model_path, views):
-    """按资产槽位选参考图：三视图输入源（逐视角，生成输入）→ 整件三视图 → 权威源立绘。
+    """按资产槽位选参考图：三视图输入源（逐视角，生成输入）→ 权威源立绘（单张仅正面）。
 
-    docs 槽位口径：`三视图输入源/` 是逐视角生成输入；`整件三视图/` 是合成拼图、只给人看；
-    `权威源立绘/` 只做配色/配饰核对。能拿到逐视角文件就不该拿拼图或立绘。
+    docs 槽位口径：`三视图输入源/` 是逐视角生成输入；`权威源立绘/` 只做配色/配饰核对。
+    `整件三视图/` 已退役为历史核读槽（拼图只减不增），不再读取。
     """
     from pathlib import Path as _P
     p = _P(model_path).resolve()
@@ -2721,9 +2721,6 @@ def _auto_refs(model_path, views):
             out.append((v, str(hit)))
     if out:
         return out, "三视图输入源"
-    sheets = _img_list(ref_root / "整件三视图")
-    if len(sheets) == 1:
-        return [(v, str(sheets[0])) for v in views.split(",")], "整件三视图(单图)"
     arts = _img_list(ref_root / "权威源立绘")
     if len(arts) == 1:
         return [("front", str(arts[0]))], "权威源立绘(仅正面)"
@@ -2744,10 +2741,6 @@ def cmd_viewcompare(a) -> int:
         if refs and src == "三视图输入源":
             argv += ["--refs", *[r for _, r in refs]]
             print("REF_AUTO 用 %s：%s" % (src, "，".join(v for v, _ in refs)))
-        elif refs and "(单图)" in src:
-            # 拼图不能按视角对位，退回单张置顶（明确打印，避免误读成逐视角）
-            argv += ["--ref-front", refs[0][1]]
-            print("REF_AUTO 只有拼图（%s），置顶单张；要看逐视角请补 三视图输入源/" % src)
         elif refs:
             argv += ["--ref-front", refs[0][1]]
             print("REF_AUTO 只有%s：%s" % (src, refs[0][1]))

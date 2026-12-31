@@ -1999,8 +1999,8 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                                  "权威源立绘/ 必须判 art（旧 _dir_role 只认「原始立绘」，整层落空）")
                 self.assertEqual(sorted(e["name"] for e in guess.get("front", [])), ["front.png"],
                                  "三视图输入源/ 必须按文件名细分 front（旧名 views 换成新名）")
-                self.assertEqual([e["name"] for e in guess.get("sheet", [])], ["三视图.png"],
-                                 "整件三视图/ 必须判 sheet")
+                self.assertEqual(guess.get("sheet", []), [],
+                                 "整件三视图/ 已退役（2026-12-31），不再当 sheet 槽展示")
                 for role, items in guess.items():
                     for e in items:
                         self.assertTrue(e["rel"].startswith("资产A/"),
@@ -2059,7 +2059,7 @@ class TestBatch6CrashAndStaleness(unittest.TestCase):
                 got = vs.Handler.translate_path(h, "/资产A/和服/参考图/权威源立绘/立绘.png")
                 self.assertEqual(_P(got).resolve(), (a / "和服/参考图/权威源立绘/立绘.png").resolve())
                 # 旧物理路径 URL 仍要能开（/rigcheck-assets/… 直接在主仓根下找得到）
-                got2 = vs.Handler.translate_path(h, "/rigcheck-assets/资产A/和服/参考图/整件三视图/三视图.png")
+                got2 = vs.Handler.translate_path(h, "/rigcheck-assets/资产A/和服/参考图/三视图输入源/front.png")
                 self.assertTrue(_P(got2).is_file(), "物理路径 URL 不许回归")
                 # 越界：不许解析到资产根之外
                 esc = vs.Handler.translate_path(h, "/资产A/../../etc/passwd")

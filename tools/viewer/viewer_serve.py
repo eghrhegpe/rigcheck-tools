@@ -506,7 +506,7 @@ def _art_for(asset_dir, aj):
         if "原始立绘" in n: return 0
         if "权威源立绘" in d: return 1
         if "原图" in d or "原图" in n: return 2
-        if "三视图" in n or "整件三视图" in d: return 3
+        if "三视图" in n: return 3
         return 5
     cands.sort(key=_score)
     if cands:
@@ -597,8 +597,6 @@ def _refimgs(adir):
                     return "art"
                 if nxt == "手办图":
                     return "figma"
-                if nxt in ("整件三视图",):
-                    return "sheet"
                 if nxt in ("三视图输入源", "views", "views2"):
                     return "_views"  # views 内文件名再细分 front/back…
         return None
@@ -647,8 +645,9 @@ def _refimgs(adir):
         guess[role].append({"rel": rel, "url": "/" + quote(rel), "name": n, "outfit": g_outfit})
 
     for root_d, dirs, files in os.walk(base):
+        # 整件三视图/ 已退役为历史核读槽（2026-12-31）：不再当 sheet 槽展示
         dirs[:] = [x for x in dirs if not x.startswith(".")
-                    and x not in slots.DELIVER and x != "参考AI建模"]
+                    and x not in slots.DELIVER and x != "参考AI建模" and x != "整件三视图"]
         _rel_root = os.path.relpath(root_d, base).replace(os.sep, "/")
         if not any(k in _rel_root for k in ("参考图", "立绘", "三视图")):
             continue
@@ -1195,7 +1194,7 @@ def _asset_rel_url(adir, rel):
     return "/" + quote(f"{adir}/{str(rel).replace(os.sep, '/').lstrip('/')}")
 
 
-_VIEW_SLOTS = ("三视图输入源", "views", "整件三视图")
+_VIEW_SLOTS = ("三视图输入源", "views")
 
 _VIEW_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 

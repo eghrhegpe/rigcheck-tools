@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""normalize_views.py — 三视图按视角拆名，合集挪去 整件三视图/（2026-12-03）。
+"""normalize_views.py — 三视图按视角拆名（2026-12-03；2026-12-31 起合集只报不搬）。
 
 图生 3D 要的是**拆开、同姿势、最多 4 张**的单视图，合集图（`三视图.png`）只能给人看。
 但文件名现在五花八门：`front.png` / `正面.png` / `左视图.png` / `朝武芳乃_T姿势_side.png`。
 这里只做两件机械事：
 
 1. `三视图输入源/` 里逐张判视角词，改成规范名 `front|left|right|back|tpose.<ext>`；
-2. 合集（名字含「三视图」或 sheet）挪到同服装的 `整件三视图/`，并把它从 refs.views 摘掉
-   —— 合集当输入是错的，判据 N2 也这么判。
+2. 合集（名字含「三视图」或 sheet）**只报不动**：留在原地、不进 `refs.views`，也不搬
+   `整件三视图/`——该槽已退役为历史核读槽（不新建、不反向拼回，拼图只减不增），
+   输入源里的合集由 N2 硬判拦下，请人工删除。
 
 同视角撞名（两张都像 front）时不覆盖、不改 refs，只报冲突等人决定。
 改完 refs.views 按盘上实际文件重建；每个动过的文件记一条账（文档可能引用过文件名）。
@@ -30,7 +31,7 @@ from pathlib import Path
 from core import slots
 from core.cli import run_root_write
 from rigcheck_util import ledger_path, auto_bind_root  # 账本权威在 dist（2026-12-03）
-from core.ref_audit import SHEET, VIEW, _imgs
+from core.ref_audit import VIEW, _imgs
 
 KEYS = ("front", "left", "right", "back", "tpose")
 
@@ -66,7 +67,7 @@ def classify(name: str) -> str | None:
 
 
 def run(root: Path, write: bool) -> int:
-    moved = renamed = conflicts = 0
+    renamed = conflicts = 0
     for ad in sorted(root.iterdir()):
         if not ad.is_dir() or ad.name.startswith((".", "_")):
             continue
@@ -90,15 +91,9 @@ def run(root: Path, write: bool) -> int:
                     conflicts += 1
                     continue
                 if key == "sheet":
-                    dst = holder / slots.REF / SHEET / p.name
-                    print(f"   合集 {p.name} -> 整件三视图/")
-                    if write:
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.move(str(p), str(dst))
-                    moved += 1
-                    old_rel = "/".join([x for x in (outfit, slots.REF, VIEW, p.name) if x])
-                    new_rel = "/".join([x for x in (outfit, slots.REF, SHEET, p.name) if x])
-                    ledger[f"{ad.name}/{old_rel}"] = f"{ad.name}/{new_rel}"
+                    # 2026-12-31：合集只报不动——不搬 整件三视图/（退役槽），不写入 refs.views
+                    print(f"   ! 合集 {p.name} 留在输入源（不搬 整件三视图/）：N2 会判硬红，请人工删除")
+                    conflicts += 1
                     continue
                 dst = p.with_name(f"{key}{p.suffix.lower()}")
                 if dst.exists() and dst.name != p.name:
@@ -129,8 +124,8 @@ def run(root: Path, write: bool) -> int:
                     arch.setdefault(k, v)
             shutil.copy2(aj, aj.with_suffix(".json.bak7"))
             write_json(aj, data, indent=2, newline=True)
-    print(f"\n改名 {renamed} 张 / 合集挪走 {moved} 张 / 待人工 {conflicts} 处"
-          if write else f"\n干跑：将改名 {renamed} 张、挪合集 {moved} 张、待人工 {conflicts} 处")
+    print(f"\n改名 {renamed} 张 / 待人工 {conflicts} 处（含输入源里的合集，N2 硬判）"
+          if write else f"\n干跑：将改名 {renamed} 张、待人工 {conflicts} 处")
     return 0
 
 
