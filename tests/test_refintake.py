@@ -10,7 +10,8 @@
 2. 硬闸二·服装归属：新图与本装立绘 IoU 低、与别装已入库件 IoU 高且 margin≥0.05
    → 拒（疑似串槽）；--accept-mismatch → 放行且读数记 accept_mismatch=true。
 3. 槽位映射：multiview_0/1/2/3 → front/left/back/right（官方键序），upscaled_* → tpose；
-   文件名认不出 → 拒不猜；拼图 4216×1072 落 整件三视图/。
+   文件名认不出 → 拒不猜；入库只落 `三视图输入源/` 单张，**不再自动拼 `整件三视图/` 拼图**
+   （2026-12-31 起删掉拼图逻辑：多视图→单视图单行路，拼图只减不增）。
 4. 落点自检：资产不在资源区仓 → 拒。
 
 跑法：python _rigcheck\\tests\\test_refintake.py
@@ -245,16 +246,17 @@ class TestOriginalBytes(_Base):
         self.assertFalse(self._readout()["staged"][0]["changed"])
 
 
-class TestSheet(_Base):
-    def test_sheet_made_when_four_views(self):
+class TestNoSheet(_Base):
+    def test_no_sheet_made_when_four_views(self):
         self.assertEqual(self._run("--outfit", "常服", "--zip", str(self.fix / "*.jpeg"),
                                    "--accept-mismatch"), 0)
-        sheet = self.asset / "常服" / "参考图" / "整件三视图" / "测试资产-常服-四视图.jpg"
-        self.assertTrue(sheet.is_file())
-        from PIL import Image
-        im = Image.open(sheet)
-        self.assertEqual(im.format, "JPEG")
-        self.assertEqual(im.size, (4216, 1072))
+        slot = self.asset / "常服" / "参考图" / "三视图输入源"
+        for name in ("front.jpg", "left.jpg", "back.jpg", "right.jpg", "tpose.jpg"):
+            self.assertTrue((slot / name).is_file(), name)
+        # 2026-12-31：refintake 不再生成四视图拼图，整件三视图/ 不应被创建
+        self.assertFalse((self.asset / "常服" / "参考图" / "整件三视图").exists())
+        self.assertFalse(hasattr(refintake, "make_sheet"))
+        self.assertNotIn("sheet", self._readout())
 
     def test_gitkeep_removed(self):
         gk = self.asset / "常服" / "参考图" / "三视图输入源" / ".gitkeep"

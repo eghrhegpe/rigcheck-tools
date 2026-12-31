@@ -19,10 +19,11 @@
        的已入库四视图/立绘做交叉 IoU——若别的服装匹配度更高且 margin 足够，报「疑似串槽」
        拒绝落盘（--accept-mismatch 才放行，放行记录进读数）。
     4. 落盘：原图原样——JPEG/PNG/WebP 原始字节直接落盘（JPEG 用 `.jpg`，不再解码转
-       PNG；PNG 也不再重编码），拼图落 `整件三视图/`（同规格 4216×1072，JPEG q95），
-       空槽 `.gitkeep` 移除；读数落 `.work/variants/ref_intake.json`。
+       PNG；PNG 也不再重编码），空槽 `.gitkeep` 移除；读数落 `.work/variants/ref_intake_<服装>.json`。
+       2026-12-31 起**不再拼四视图拼图**（`整件三视图/` 是旧流程遗留核读槽；方向单行路
+       「多视图→单视图」，拼图只减不增；存量由 `run.py sheetsunset` 只读提醒清理）。
 
-边界：只写 `参考图/` 两槽 + 读数，不碰 `说明.md`（叙述归代理/人）、不碰 asset.json
+边界：只写 `参考图/三视图输入源/` + 读数，不碰 `说明.md`（叙述归代理/人）、不碰 asset.json
 （refs 登记走 `tools/asset/manifest.py --ref-view`，g0-reference §工具与路径）、不提交。
 """
 from __future__ import annotations
@@ -48,9 +49,6 @@ IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 # 官方多视图键序（g0-reference §槽序）：下载名 multiview_N 即 前/左/后/右
 MULTIVIEW_SLOTS = ("front", "left", "back", "right")
 TPOSE_PAT = re.compile(r"upscaled[_-]", re.I)
-# 拼图规格（与常服/蛋糕店员/莲/春琉/琴濑同规格，g0-reference 实测）
-SHEET_W, SHEET_H = 1024, 1024
-SHEET_PAD_X, SHEET_PAD_Y, SHEET_GAP = 30, 24, 20
 
 
 def _outfit_layers(adir: Path) -> list:
@@ -327,32 +325,6 @@ def stage_images(ad: Path, outfit: str, mapping: dict, force: bool) -> list:
     return staged
 
 
-def make_sheet(ad: Path, outfit: str, asset_stem: str) -> Path:
-    """四视图横向拼图（front→left→back→right），同规格 4216×1072。
-
-    文件名 `<资产末段>-<服装>-四视图.jpg`（JPEG q95；同规格 4216×1072）；
-    asset_stem 由调用方从资产目录名推（`永不枯萎的世界与终焉之花-雪菜` → `雪菜`）。
-    """
-    from PIL import Image
-    src = ad / outfit / slots.REF / "三视图输入源"
-    imgs = []
-    for s in ("front", "left", "back", "right"):
-        p = _slot_existing(src, s)
-        if p is not None:
-            imgs.append(Image.open(p).convert("RGB"))
-    if len(imgs) < 4:
-        return None
-    canvas = Image.new("RGB", (SHEET_W * 4 + SHEET_GAP * 3 + SHEET_PAD_X * 2,
-                              SHEET_H + SHEET_PAD_Y * 2), "white")
-    for i, im in enumerate(imgs):
-        canvas.paste(im, (SHEET_PAD_X + i * (SHEET_W + SHEET_GAP), SHEET_PAD_Y))
-    out_dir = ad / outfit / slots.REF / "整件三视图"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{asset_stem}-{outfit}-四视图.jpg"
-    canvas.save(out, "JPEG", quality=95, subsampling=2)
-    return out
-
-
 def run(a) -> int:
     root = Path(a.root).resolve()
     adir = root / a.asset
@@ -400,17 +372,14 @@ def run(a) -> int:
                   f"最像 {r['best_other']}（IoU={r['best_other_iou']}，{r['best_other_path']}）", file=sys.stderr)
         raise SystemExit("[refintake] 拒落盘。这批图疑似属于别的服装层——换 --outfit；"
                          "确认就是要进本装加 --accept-mismatch（放行记录进读数）。")
-    # 落盘
+    # 落盘（2026-12-31 起不拼拼图：只落单张输入源）
     staged = stage_images(adir, outfit, mapping, bool(getattr(a, "force", False)))
-    asset_stem = adir.name.split("-")[-1] if "-" in adir.name else adir.name
-    sheet = make_sheet(adir, outfit, asset_stem)
     # 读数落 .work/variants（资产私有沙箱，gitignore）
     work = adir / ".work" / "variants"
     doc = {"asset": a.asset, "outfit": outfit, "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
            "mapping": {k: v.name for k, v in mapping.items()},
            "slot_rows": rows, "staged": [{"slot": s["slot"], "path": str(s["path"].relative_to(root)),
                                           "changed": s["changed"]} for s in staged],
-           "sheet": str(sheet.relative_to(root)) if sheet else None,
            "force": bool(getattr(a, "force", False)),
            "accept_mismatch": bool(getattr(a, "accept_mismatch", False)),
            "note": "refintake 现势读数（2026-12-18 根治槽位覆盖事故）；叙述与阶段指针进 说明.md，本文件不代替"}
@@ -421,8 +390,6 @@ def run(a) -> int:
     print(f"[refintake] 入库 {len(staged)} 张 → {outfit}/{slots.REF}/三视图输入源/（原图字节落盘，JPEG 保留 .jpg）")
     for s in staged:
         print(f"  {s['slot']} ← {mapping[s['slot']].name}（{'重写' if s['changed'] else '同内容跳过'}）")
-    if sheet:
-        print(f"[refintake] 拼图 → {sheet.relative_to(root)}（4216×1072，只作人眼核读）")
     for r in rows:
         print(f"  归属复核 {r['slot']}：本装立绘 IoU={r['own_ref_iou']}"
               + (f"，最像 {r['best_other']}（{r['best_other_iou']}）" if r["best_other"] else "")
