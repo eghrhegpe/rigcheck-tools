@@ -68,7 +68,10 @@ def _run_viewer_contract() -> int:
     impl = (set(_RE_PY_ROUTE.findall(pytext)) | set(_RE_PY_ROUTE_DICT.findall(pytext))
             | set(_RE_PY_ROUTE_GET_DICT.findall(pytext)))
     missing = sorted(used - impl)
-    idle = sorted(impl - used)
+    # 动态消费的端点：前端不硬编码 /api/x 字面量，而是用后端下发的 URL（见 app.js
+    # _variantCheapPreview 读 preview_url）。静态正则看不见，登记在这里避免误报闲置。
+    idle_exempt = {"mesh-preview": "前端经后端下发的 preview_url 间接调用（app.js _variantCheapPreview）"}
+    idle = sorted(set(impl - used) - set(idle_exempt))
     print(f"  前端 fetch {len(used)} 个 /api/*，后端实现 {len(impl)} 个")
     if idle:
         print(f"  · 后端未被前端调用：{', '.join(idle)}（只告警）")

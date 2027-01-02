@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
-from proc_io import atomic_write_text, run_capture  # noqa: E402
+from proc_io import atomic_write_text, git_bytes, run_capture  # noqa: E402
 from infrastructure.registry import blender_path  # noqa: E402
 
 HERE = TOOL_REPO_ROOT
@@ -236,16 +236,10 @@ def _list_asset_files(root):
     """
     root = Path(root)
     rels = []
-    proc = None
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z"],
-            capture_output=True,
-        )
-    except OSError:
-        proc = None  # 没有 git 可用 → 退回 os.walk
-    if proc is not None and proc.returncode == 0:
-        for raw in proc.stdout.split(b"\0"):
+    # 统一走 proc_io.git_bytes（git_argv + run_capture）；git 不可用/非仓库时返回 None → os.walk
+    raw_all = git_bytes(root, "ls-files", "-co", "--exclude-standard", "-z", quote_path=True)
+    if raw_all is not None:
+        for raw in raw_all.split(b"\0"):
             if not raw:
                 continue
             rel = raw.decode("utf-8", "surrogateescape")
