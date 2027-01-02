@@ -60,7 +60,7 @@ class DevcheckTests(unittest.TestCase):
         old = "/old/blender"  # noqa: B2
         with patch.dict(BP.os.environ, {"RIGCHECK_BLENDER": old}, clear=True), \
                 patch.object(BP, "_auto_cands") as auto, \
-                patch.object(BP.subprocess, "run") as run:
+                patch("proc_io.run_capture") as run:
             run.return_value = subprocess.CompletedProcess([], 0, "Blender 4.3.2\n", "")
             exe, why = BP.asset_runtime()
             self.assertIsNone(exe)
