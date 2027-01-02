@@ -1074,16 +1074,6 @@ TOOLS = {
         "file": "tools/part/fbx_to_obj.py", "runner": "blender_file", "digest": ("OBJ", "焊", "IMPORT"),
         "doc": "docs/714", "what": "FBX → 焊后 OBJ（工具链输入，技能包 s2 在用）",
     "purpose": "FBX（四边面默认导出）→ 焊后 OBJ，供工具链消费（docs/714）"},
-    "fbx_sunset": {
-        "file": "tools/part/fbx_sunset.py", "runner": "python", "entry": "fbxsunset",
-        "digest": ("FBX_SUNSET", "可移除", "待转换", "PROBE_ERROR", "PROBE_DONE"),
-        "doc": "docs/714", "what": "FBX→OBJ 覆盖只读扫描：同 stem OBJ 校验后提示可移除 FBX（run.py fbxsunset）",
-    "purpose": "FBX 清理前的只读审计与移除提醒（不删不转不改盘；带骨/动作件永不提示删）"},
-    "sheet_sunset": {
-        "file": "tools/asset/sheet_sunset.py", "runner": "python", "entry": "sheetsunset",
-        "digest": ("SHEET_SUNSET", "REMOVABLE", "KEEP_NEED_SINGLE", "SINGLE_IN_SLOT"),
-        "doc": "docs/775", "what": "四视图拼图/多视图只读扫描：输入源已有可用单图时提醒删 整件三视图/ 拼图（run.py sheetsunset）",
-    "purpose": "多视图→单视图单行路清理提醒：拼图只减不增，只提醒不删不改"},
     "view_compare": {
         "file": "view_compare.py", "runner": "blender_file", "digest": ("VIEW", "grid", "FACING", "RENDER", "STAMP_ERROR", "VIEWCOMPARE_GRID"),
         "doc": "docs/1022", "what": "多版对比拼图：参考图顶行 + 每版一行（run.py viewcompare）",

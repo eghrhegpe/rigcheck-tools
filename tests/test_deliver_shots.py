@@ -87,19 +87,19 @@ class LedgerIsolation(unittest.TestCase):
             src.write_bytes(b"glTF")          # 存在即可，不看内容
             seen = {}
 
-            real_run = D.subprocess.run
+            real_capture = D.run_capture
 
-            def fake_run(argv, **kw):
+            def fake_capture(argv, **kw):
                 seen["argv"] = argv
                 seen["env"] = kw.get("env") or {}
                 class P: returncode = 1; stdout = ""; stderr = "fake"
                 return P()
 
-            D.subprocess.run = fake_run
+            D.run_capture = fake_capture
             try:
                 D.render(src, Path(td) / "out")
             finally:
-                D.subprocess.run = real_run
+                D.run_capture = real_capture
             led = seen["env"].get("RIGCHECK_SPEC_HITS")
             self.assertTrue(led, "必须隔离账本")
             self.assertFalse(os.path.exists(led), "临时账本渲完要删掉")

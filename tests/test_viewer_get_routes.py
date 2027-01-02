@@ -22,14 +22,14 @@ EXPECTED_PATHS = {
     "/api/gate_where", "/api/g1-evidence", "/api/vcorr", "/api/status", "/api/refimgs",
     "/api/critique", "/api/partmap", "/api/obj-three", "/api/area3d",
     "/api/uv", "/api/uvmesh", "/api/thumb", "/api/texture", "/api/auxjson",
-    "/api/intake",
+    "/api/intake", "/api/mesh-preview",
 }
 
 
 def test_route_table_covers_all_paths_and_methods_exist():
     table = viewer_serve._GET_ROUTES
     assert set(table) == EXPECTED_PATHS, set(table) ^ EXPECTED_PATHS
-    assert len(table) == len(EXPECTED_PATHS) == 20
+    assert len(table) == len(EXPECTED_PATHS) == 21
     H = viewer_serve.Handler
     for path, name in table.items():
         assert name.startswith("_get_") and callable(getattr(H, name, None)), (path, name)

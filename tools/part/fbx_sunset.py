@@ -36,7 +36,8 @@ import time
 from pathlib import Path
 
 from paths_hash import TOOL_REPO_ROOT  # noqa: E402
-from proc_io import atomic_write_text, git_bytes, run_capture  # noqa: E402
+from proc_io import atomic_write_text, git_bytes, run_capture, write_json  # noqa: E402
+from rigcheck_util import default_asset_root  # noqa: E402
 from infrastructure.registry import blender_path  # noqa: E402
 
 HERE = TOOL_REPO_ROOT
@@ -136,8 +137,7 @@ def _blender_probe_main(argv):
                     break
             rec["error"] = (first or exc.__class__.__name__)[:240]
         records.append(rec)
-    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-    Path(out_path).write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(out_path, records, indent=2)
     print(f"PROBE_DONE n={len(records)} ok={sum(1 for r in records if r.get('ok'))}")
     return 0
 
@@ -276,8 +276,7 @@ def _load_cache(path=CACHE_FILE):
 
 def _save_cache(cache, path=CACHE_FILE):
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(str(path), json.dumps(cache, ensure_ascii=False, indent=1, sort_keys=True))
+    write_json(path, cache, indent=1, sort_keys=True)
 
 
 def _probe_fbx(root, fbx_rels, cache, refresh=False, quiet=False, cache_path=CACHE_FILE):
@@ -464,21 +463,13 @@ def render_text(report, list_limit=20):
 
 def build_parser():
     ap = argparse.ArgumentParser(description="FBX→OBJ 覆盖只读扫描：输出可移除 FBX 提醒（不删不改）")
-    ap.add_argument("--root", default=str(_default_root()), help="资源根（默认 rigcheck-assets）")
+    ap.add_argument("--root", default=str(default_asset_root()), help="资源根（默认 rigcheck-assets）")
     ap.add_argument("--refresh-meta", action="store_true", help="忽略 size+mtime 缓存，重跑 Blender 探测全部 FBX")
     ap.add_argument("--json", dest="json_out", default=None, help="机读报告落盘路径（可选；不写默认零文件）")
     ap.add_argument("--quiet", action="store_true", help="只打汇总/不显示 Blender 进度")
     ap.add_argument("--list-limit", type=int, default=20, help="每类终端最多列几条（默认 20；0=不限）")
     ap.add_argument("--no-cache", action="store_true", help="兼容 run.py 公共参数（同 --refresh-meta）")
     return ap
-
-
-def _default_root():
-    try:
-        from rigcheck_util import default_asset_root
-        return default_asset_root()
-    except Exception:  # noqa: BLE001
-        return str(Path(TOOL_REPO_ROOT).parent / "rigcheck-assets")
 
 
 def main(argv=None):
@@ -503,7 +494,7 @@ def main(argv=None):
     if a.json_out:
         out = Path(a.json_out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(str(out), json.dumps(report, ensure_ascii=False, indent=2))
+        write_json(out, report, indent=2)
         print(f"\n报告已写入: {out}")
     return 0
 

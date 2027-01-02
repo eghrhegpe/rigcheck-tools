@@ -33,12 +33,12 @@ for _rc_p in (_rc_ROOT, _rc_os.path.dirname(_rc_os.path.abspath(__file__))):
         _rc_sys.path.insert(0, _rc_p)
 
 import argparse
-import json
 import sys
 import time
 from pathlib import Path
 
-from proc_io import atomic_write_text  # noqa: E402
+from proc_io import write_json  # noqa: E402
+from rigcheck_util import default_asset_root  # noqa: E402
 from core import ref_audit as RA  # noqa: E402
 
 REPORT_VERSION = 1
@@ -67,14 +67,6 @@ STATUS_LABELS = {
 
 class SheetSunsetError(RuntimeError):
     """扫描环境不满足（根目录不存在等），由 main 转成退出码 2。"""
-
-
-def _default_root():
-    try:
-        from rigcheck_util import default_asset_root
-        return default_asset_root()
-    except Exception:  # noqa: BLE001
-        return str(Path(_rc_ROOT).parent / "rigcheck-assets")
 
 
 def view_key(name):
@@ -283,7 +275,7 @@ def render_text(report, list_limit=20):
 def build_parser():
     ap = argparse.ArgumentParser(
         description="四视图拼图/多视图只读扫描：输入源已有可用单图时提醒删 整件三视图/ 拼图（不删不改）")
-    ap.add_argument("--root", default=str(_default_root()), help="资产根（默认 rigcheck-assets）")
+    ap.add_argument("--root", default=str(default_asset_root()), help="资产根（默认 rigcheck-assets）")
     ap.add_argument("--json", dest="json_out", default=None, help="机读报告落盘路径（可选；不传不写文件）")
     ap.add_argument("--list-limit", type=int, default=20, help="终端每类最多列几个服装层（默认 20；0=全部）")
     return ap
@@ -304,7 +296,7 @@ def main(argv=None):
     if a.json_out:
         out = Path(a.json_out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(str(out), json.dumps(report, ensure_ascii=False, indent=2))
+        write_json(out, report, indent=2)
         print(f"\n报告已写入: {out}")
     return 0
 

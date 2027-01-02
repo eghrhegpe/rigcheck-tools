@@ -1715,6 +1715,9 @@ def apply(T):
     # —— 2026-12-21：Viewer 五类真实用户任务验收（操作步数/耗时/遮挡/错误动作） ——
     T["viewer_task_acceptance"] = {"file": "tools/viewer/viewer_task_acceptance.py", "runner": "py", "digest": None, "entry": "raw",
         "purpose": "Viewer 真实用户任务验收（CDP）：打开失败报告/定位缺陷/切换资产/同资产切版本/失效证据/修复后复测/有效 G1 证据卡，输出耗时与截图"}
+    # —— 2026-12-29/31：FBX→OBJ 覆盖只读扫描、四视图拼图只读清理提醒（从字面量区迁入，守 1350 行上限）——
+    T["fbx_sunset"] = {"file": "tools/part/fbx_sunset.py", "runner": "python", "entry": "fbxsunset", "digest": ("FBX_SUNSET", "可移除", "待转换", "PROBE_ERROR", "PROBE_DONE"), "doc": "docs/714", "what": "FBX→OBJ 覆盖只读扫描：同 stem OBJ 校验后提示可移除 FBX（run.py fbxsunset）", "purpose": "FBX 清理前的只读审计与移除提醒（不删不转不改盘；带骨/动作件永不提示删）"}
+    T["sheet_sunset"] = {"file": "tools/asset/sheet_sunset.py", "runner": "python", "entry": "sheetsunset", "digest": ("SHEET_SUNSET", "REMOVABLE", "KEEP_NEED_SINGLE", "SINGLE_IN_SLOT"), "doc": "docs/775", "what": "四视图拼图/多视图只读扫描：输入源已有可用单图时提醒删 整件三视图/ 拼图（run.py sheetsunset）", "purpose": "多视图→单视图单行路清理提醒：拼图只减不增，只提醒不删不改"}
     _normalize_files(T)      # 唯一出口归一：重放与线上 TOOLS 一致
 
 

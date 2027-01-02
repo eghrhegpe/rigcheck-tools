@@ -24,6 +24,7 @@
   "exportassert",
   "eyediag",
   "eyeprobe",
+  "fbxsunset",
   "fkwalk",
   "flowcheck",
   "forensics",
@@ -84,6 +85,7 @@
   "section",
   "selftest",
   "serve",
+  "sheetsunset",
   "shotdiff",
   "shots",
   "skel",
@@ -1809,6 +1811,69 @@
     "--strict"
    ],
    "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "fbxsunset": [
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 20,
+   "dest": "list_limit",
+   "flags": [
+    "--list-limit"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "quiet",
+   "flags": [
+    "--quiet"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "refresh_meta",
+   "flags": [
+    "--refresh-meta"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "<root>/rigcheck-assets",
+   "dest": "root",
+   "flags": [
+    "--root"
+   ]
   },
   {
    "action": "_StoreTrueAction",
@@ -5160,6 +5225,51 @@
     "--port"
    ],
    "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "verbose",
+   "flags": [
+    "-v",
+    "--verbose"
+   ],
+   "nargs": 0
+  }
+ ],
+ "sheetsunset": [
+  {
+   "action": "_StoreAction",
+   "dest": "json_out",
+   "flags": [
+    "--json"
+   ]
+  },
+  {
+   "action": "_StoreAction",
+   "default": 20,
+   "dest": "list_limit",
+   "flags": [
+    "--list-limit"
+   ],
+   "type": "int"
+  },
+  {
+   "action": "_StoreTrueAction",
+   "const": true,
+   "dest": "no_cache",
+   "flags": [
+    "--no-cache"
+   ],
+   "nargs": 0
+  },
+  {
+   "action": "_StoreAction",
+   "default": "<root>/rigcheck-assets",
+   "dest": "root",
+   "flags": [
+    "--root"
+   ]
   },
   {
    "action": "_StoreTrueAction",
