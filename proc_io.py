@@ -188,8 +188,10 @@ def run_capture(argv, *, timeout=None, cwd=None, env=None, check=False, input=No
                 os.killpg(proc.pid, signal.SIGKILL)
             except OSError:
                 # 进程组已消失（子进程先退）或无权限：退回只杀直接子进程。
+                # poll() 与 kill() 之间子进程仍可能被收尸，OS 会抛 ProcessLookupError。
                 if proc.poll() is None:
-                    proc.kill()
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.kill()
         else:
             proc.kill()
         try:
